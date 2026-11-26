@@ -5,7 +5,7 @@ logger = logging.getLogger(__name__)
 
 
 def create_pnr_api(passenger_name: str, flight_number: str, origin: str, dest: str, date: str, fare_class: str, price: int) -> dict:
-    logger.info(f"Generating demo itinerary reference for passenger {passenger_name}")
+    logger.info("Generating demo itinerary reference")
     pnr = generate_pnr()
     return {
         "status": "DEMO_SAVED",

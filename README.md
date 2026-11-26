@@ -1,6 +1,6 @@
 # TravelSols: TravelRoute Intelligence Suite
 
-Two related demo projects combine route planning with policy-aware flight comparison.
+TravelSols combines a simulated route-demand forecast with policy-aware flight comparison. Start with [v2](travelsolsv2/README.md) for the full demo. v1 is the earlier forecasting dashboard.
 
 | Project | Purpose | Frontend | Backend |
 | --- | --- | --- | --- |
@@ -10,14 +10,23 @@ Two related demo projects combine route planning with policy-aware flight compar
 **Demo boundaries:** historical demand inputs are simulated rank indices, not measured
 bookings. Forecast prices are illustrative USD estimates. v2 separately attempts
 Google Flights comparison fares in INR and labels estimated fallback results.
-Neither project issues tickets. Hosted LLM inference is optional and subject to
-provider access, pricing and limits; it is not guaranteed free.
+Confirming an itinerary saves a demo reference. It never reserves a seat or issues a
+ticket. The default v2 policy agent is deterministic. Optional hosted inference may
+require an account, API credentials and paid usage under the provider's terms.
 
 ## Quick start
 
-On Windows, double-click [start_v1.bat](start_v1.bat) and/or [start_v2.bat](start_v2.bat).
-The launchers start background servers, verify the frontend API proxy, and print URLs.
-Both versions can run together. Logs are saved in .startup-logs/.
+On Windows, run [start_v2.bat](start_v2.bat) from the repository root and open
+<http://127.0.0.1:5174>. For manual backend and frontend commands, see the
+[v2 setup guide](travelsolsv2/README.md#run). Use [start_v1.bat](start_v1.bat) to
+run the earlier dashboard on a separate port. The launchers verify the frontend
+API proxy and write logs to `.startup-logs/`.
+
+Use synthetic travellers and policy documents you created or are authorized to
+process. v2 automatically indexes the root `corporate_travel_policy.pdf` when
+present. If a document's source or permissions are unclear, leave it out of the
+local demo checkout. Keep the demo on loopback and use a dedicated test database
+if enabling Neo4j. Saved demo records include the passenger name.
 
 - Install Python and Node.js/npm compatible with the dependency manifests.
 - Copy each backend's .env.example to .env on a new machine; never commit credentials.

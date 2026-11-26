@@ -135,7 +135,7 @@ def run_agent(body: AgentRequest):
     if not body.query.strip():
         raise HTTPException(status_code=400, detail="Query string cannot be empty")
     try:
-        logger.info(f"Received agent run query: '{body.query}' for passenger: '{body.passenger_id}'")
+        logger.info("Received agent run request")
         result = run_booking_agent(body.query, body.passenger_id)
         return result
     except Exception as e:
@@ -306,7 +306,7 @@ def api_create_booking(body: BookingRequest):
         from travel.pnr_builder import create_pnr_api
         from graph.neo4j_client import write_booking
         
-        logger.info(f"Saving demo itinerary for passenger: {body.passenger_name}")
+        logger.info("Saving demo itinerary")
         # Create a non-ticketing demo reference.
         booking_res = create_pnr_api(
             body.passenger_name,

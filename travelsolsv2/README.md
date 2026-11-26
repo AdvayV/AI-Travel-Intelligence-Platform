@@ -132,7 +132,9 @@ absence from the runtime import graph alone is not a reason to delete them.
 
 ### Ingestion and fallback behavior
 
-- The root `corporate_travel_policy.pdf` is indexed at startup. Chunks are bounded,
+- Startup indexes the root `corporate_travel_policy.pdf` when present. Use a
+  synthetic document you created or a document you are authorized to process.
+  Leave documents with unclear provenance out of the local demo checkout. Chunks
   overlap within a page, preserve page numbers, and have document-scoped graph IDs.
 - Chroma upserts update existing IDs. Source-scoped replacement removes stale PDF
   chunks; graph re-ingestion removes obsolete rules for that document, not bookings.
