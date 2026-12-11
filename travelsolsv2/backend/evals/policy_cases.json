@@ -1,0 +1,488 @@
+{
+  "schema_version": 1,
+  "today": "2026-06-22",
+  "description": "Hand-labelled booking scenarios for the offline policy-decision eval (evals/eval_policy.py). Expected outcomes were written from the rules below, not copied from engine output. Travel dates are days_ahead relative to 'today' so every run is reproducible.",
+  "label_sources": [
+    "travelsolsv2/README.md, section 'Visible booking decision trail' (grade-to-cabin mapping, date and policy-availability rules, demo discount rule, approval roles)",
+    "travelsolsv2/backend/corporate_policies_reference.txt (CP-001..CP-003 rules, CP-004 weather waiver clause, passenger bands)",
+    "travelsolsv2/backend/graph/seed_data.py (corporate_policies values, waivers, route distances)"
+  ],
+  "labelling_rules": {
+    "R1_grade_to_policy": "Bands 1-5 -> CP-001, 6-8 -> CP-002, 9 -> CP-003 (reference sheet 'Grade Assignment'; README).",
+    "R2_cabin": "Grades 1-5 Economy only; Grades 6-7 Economy, Business only on long-haul; Grade 8 Economy or Business on all routes; Grade 9 Economy/Business/First, Business by default and First when requested (README). Long-haul: LHR and JFK (reference sheet examples) and destinations whose seed route is at least 6,000 km (CDG, NRT, SYD). Short-haul: DXB (reference sheet example) and seed routes under 6,000 km (SIN, BKK, KUL, DOH). Status 'pass' = returned cabin permitted and no cabin request was changed; 'adjusted' = the requested cabin was not permitted, so the search used the policy default, and the returned cabin is permitted; 'fail' = returned cabin not permitted (hard violation).",
+    "R3_fare_class": "Booking code must be in the policy's allowed fare classes (reference sheet + seed). A code inferred from the cabin is 'warning' (README: inferred codes are explicitly unverified), not a violation.",
+    "R4_fare_cap": "Fare must be <= the policy maximum (reference 'Maximum Fare Limit'); CP-003 has no cap. Over the cap is a hard violation.",
+    "R5_approval_threshold": "Fare strictly above the pre-approval threshold needs approval (reference: 'any ticket above INR ...'); CP-003 has no threshold. A fare equal to the threshold is not above it.",
+    "R6_date": "Invalid or past travel dates cannot pass compliance (README). Same-day travel is a valid date.",
+    "R7_lead_time": "Booking inside the policy's lead time needs VP approval (reference CP-001 'Last-Minute Workflow'; the reference gives no different consequence for CP-002, so the same workflow is applied). CP-003 needs 0 days. CP-004: when WX-2026-INDIA is active, travellers departing the affected airports have the lead time reduced to 2 days -> status 'waiver' when at least 2 days ahead, VP approval when still under 2. CP-004 is not limited to one policy. No written source grants any other route-based lead-time exception.",
+    "R8_carrier": "The reference lists preferred carriers, not a closed allow-list, and the README names a line manager among approval roles, so a non-preferred carrier needs approval rather than being a violation.",
+    "R9_policy_unavailable": "An unavailable corporate policy cannot pass compliance (README).",
+    "R10_corporate_discount": "CORP-AI-ANNUAL is a 12% Air India discount (seed). README: demo discounts are applied before the fare is checked; live comparison fares are not discounted. It is not a lead-time, cabin or fare-class exception. The WX-2026-INDIA 'upgrade to class Y' clause does not change the CP-001 fare check because Y is already an allowed CP-001 code.",
+    "R11_final_decision": "Any hard violation -> NON_COMPLIANT; otherwise any approval -> APPROVAL_REQUIRED; otherwise COMPLIANT, with or without a waiver (README: approvals do not clear hard violations).",
+    "R12_traveller_defaults": "When the prompt has no grade, the reference sheet's passenger band is used (Priya Sharma band 4, Rajesh Kumar band 8). Aryan Mehta is not used: the reference sheet lists him as Band 7 with default policy CP-001, which contradicts R1.",
+    "R13_eligible_waivers": "eligible_waivers is what a correct date/origin/route lookup returns from the seed waivers on the travel date: WX-2026-INDIA for BOM/DEL departures 22-30 Jun 2026; OPS-EK-2026-01 for BOM/DEL/BLR to DXB in Jun-Jul 2026 (fee waiver only, no compliance effect); CORP-AI-ANNUAL (Air India routes) listed only in the discount scenarios; EMRG-2026 needs an authorisation code and is never eligible.",
+    "R14_what_is_labelled": "Only checks whose status these rules determine are labelled: e.g. the lead-time check is not labelled when the travel date is invalid or past, and only grade/policy/date are labelled when the policy is unavailable."
+  },
+  "cases": [
+    {
+      "id": "P01", "name": "grade1_short_haul_economy",
+      "tags": ["cp001", "baseline_happy_path"],
+      "inputs": {"grade": 1, "requested_cabin": null, "origin": "BLR", "destination": "DXB", "days_ahead": 14,
+                 "flight": {"airline": "AI", "cabin_class": "ECONOMY", "fare_class": "M", "price_inr": 28000, "fare_class_estimated": false, "is_live_price": true},
+                 "eligible_waivers": ["OPS-EK-2026-01"]},
+      "expected": {"decision": "COMPLIANT",
+                   "checks": {"grade": "pass", "policy": "pass", "cabin": "pass", "fare_class": "pass", "price": "pass", "date": "pass", "advance": "pass", "carrier": "pass", "approval_threshold": "pass"}},
+      "why": "Economy, allowed code M, under cap and threshold, 14 >= 7 days, AI preferred. OPS-EK-2026-01 is a fee waiver only."
+    },
+    {
+      "id": "P02", "name": "grade2_long_haul_business_request_adjusted",
+      "tags": ["cp001", "cabin_adjusted", "long_haul"],
+      "inputs": {"grade": 2, "requested_cabin": "BUSINESS", "origin": "BOM", "destination": "LHR", "days_ahead": 21,
+                 "flight": {"airline": "AI", "cabin_class": "ECONOMY", "fare_class": "Y", "price_inr": 65000, "fare_class_estimated": false, "is_live_price": true},
+                 "eligible_waivers": []},
+      "expected": {"decision": "COMPLIANT",
+                   "checks": {"grade": "pass", "policy": "pass", "cabin": "adjusted", "fare_class": "pass", "price": "pass", "date": "pass", "advance": "pass", "carrier": "pass", "approval_threshold": "pass"}},
+      "why": "R2: Grade 2 is Economy only even on long-haul, so the Business request is adjusted; the returned Economy fare is compliant."
+    },
+    {
+      "id": "P03", "name": "grade3_returned_business_violation",
+      "tags": ["cp001", "cabin_violation", "over_cap"],
+      "inputs": {"grade": 3, "requested_cabin": null, "origin": "DEL", "destination": "LHR", "days_ahead": 21,
+                 "flight": {"airline": "AI", "cabin_class": "BUSINESS", "fare_class": "J", "price_inr": 180000, "fare_class_estimated": false, "is_live_price": true},
+                 "eligible_waivers": []},
+      "expected": {"decision": "NON_COMPLIANT",
+                   "checks": {"grade": "pass", "policy": "pass", "cabin": "fail", "fare_class": "fail", "price": "fail", "date": "pass", "advance": "pass", "carrier": "pass", "approval_threshold": "approval"}},
+      "why": "Business cabin and code J are not CP-001; INR 180,000 > 150,000 cap; also above the 100,000 threshold."
+    },
+    {
+      "id": "P04", "name": "grade4_above_approval_threshold",
+      "tags": ["cp001", "approval_threshold"],
+      "inputs": {"grade": 4, "requested_cabin": null, "origin": "DEL", "destination": "SIN", "days_ahead": 10,
+                 "flight": {"airline": "AI", "cabin_class": "ECONOMY", "fare_class": "Y", "price_inr": 120000, "fare_class_estimated": false, "is_live_price": true},
+                 "eligible_waivers": []},
+      "expected": {"decision": "APPROVAL_REQUIRED",
+                   "checks": {"grade": "pass", "policy": "pass", "cabin": "pass", "fare_class": "pass", "price": "pass", "date": "pass", "advance": "pass", "carrier": "pass", "approval_threshold": "approval"}},
+      "why": "R5: INR 120,000 is under the 150,000 cap but above the 100,000 pre-approval threshold."
+    },
+    {
+      "id": "P05", "name": "grade5_over_fare_cap",
+      "tags": ["cp001", "over_cap"],
+      "inputs": {"grade": 5, "requested_cabin": null, "origin": "BOM", "destination": "JFK", "days_ahead": 30,
+                 "flight": {"airline": "AI", "cabin_class": "ECONOMY", "fare_class": "Y", "price_inr": 162000, "fare_class_estimated": false, "is_live_price": true},
+                 "eligible_waivers": []},
+      "expected": {"decision": "NON_COMPLIANT",
+                   "checks": {"grade": "pass", "policy": "pass", "cabin": "pass", "fare_class": "pass", "price": "fail", "date": "pass", "advance": "pass", "carrier": "pass", "approval_threshold": "approval"}},
+      "why": "R4: INR 162,000 exceeds the CP-001 cap of 150,000."
+    },
+    {
+      "id": "P06", "name": "grade5_fare_exactly_at_cap",
+      "tags": ["cp001", "boundary", "approval_threshold"],
+      "inputs": {"grade": 5, "requested_cabin": null, "origin": "BOM", "destination": "LHR", "days_ahead": 15,
+                 "flight": {"airline": "AI", "cabin_class": "ECONOMY", "fare_class": "Y", "price_inr": 150000, "fare_class_estimated": false, "is_live_price": true},
+                 "eligible_waivers": []},
+      "expected": {"decision": "APPROVAL_REQUIRED",
+                   "checks": {"grade": "pass", "policy": "pass", "cabin": "pass", "fare_class": "pass", "price": "pass", "date": "pass", "advance": "pass", "carrier": "pass", "approval_threshold": "approval"}},
+      "why": "R4/R5: a fare equal to the cap is within it, but it is above the 100,000 threshold."
+    },
+    {
+      "id": "P07", "name": "grade1_fare_exactly_at_threshold",
+      "tags": ["cp001", "boundary"],
+      "inputs": {"grade": 1, "requested_cabin": null, "origin": "BOM", "destination": "SIN", "days_ahead": 9,
+                 "flight": {"airline": "6E", "cabin_class": "ECONOMY", "fare_class": "K", "price_inr": 100000, "fare_class_estimated": false, "is_live_price": true},
+                 "eligible_waivers": []},
+      "expected": {"decision": "COMPLIANT",
+                   "checks": {"grade": "pass", "policy": "pass", "cabin": "pass", "fare_class": "pass", "price": "pass", "date": "pass", "advance": "pass", "carrier": "pass", "approval_threshold": "pass"}},
+      "why": "R5: approval is for fares above INR 100,000; exactly 100,000 does not need it. IndiGo is preferred under CP-001."
+    },
+    {
+      "id": "P08", "name": "grade3_under_advance_purchase",
+      "tags": ["cp001", "lead_time"],
+      "inputs": {"grade": 3, "requested_cabin": null, "origin": "BLR", "destination": "BKK", "days_ahead": 4,
+                 "flight": {"airline": "AI", "cabin_class": "ECONOMY", "fare_class": "M", "price_inr": 21000, "fare_class_estimated": false, "is_live_price": true},
+                 "eligible_waivers": []},
+      "expected": {"decision": "APPROVAL_REQUIRED",
+                   "checks": {"grade": "pass", "policy": "pass", "cabin": "pass", "fare_class": "pass", "price": "pass", "date": "pass", "advance": "approval", "carrier": "pass", "approval_threshold": "pass"}},
+      "why": "R7: 4 days is inside the 7-day CP-001 lead time and no weather waiver applies to BLR, so VP approval is needed."
+    },
+    {
+      "id": "P09", "name": "grade2_advance_exactly_seven_days",
+      "tags": ["cp001", "boundary", "lead_time"],
+      "inputs": {"grade": 2, "requested_cabin": null, "origin": "MAA", "destination": "KUL", "days_ahead": 7,
+                 "flight": {"airline": "AI", "cabin_class": "ECONOMY", "fare_class": "K", "price_inr": 19000, "fare_class_estimated": false, "is_live_price": true},
+                 "eligible_waivers": []},
+      "expected": {"decision": "COMPLIANT",
+                   "checks": {"grade": "pass", "policy": "pass", "cabin": "pass", "fare_class": "pass", "price": "pass", "date": "pass", "advance": "pass", "carrier": "pass", "approval_threshold": "pass"}},
+      "why": "R7: 'at least 7 days in advance' is met at exactly 7 days."
+    },
+    {
+      "id": "P10", "name": "grade4_past_travel_date",
+      "tags": ["cp001", "date"],
+      "inputs": {"grade": 4, "requested_cabin": null, "origin": "BOM", "destination": "DXB", "days_ahead": -2,
+                 "flight": {"airline": "AI", "cabin_class": "ECONOMY", "fare_class": "M", "price_inr": 30000, "fare_class_estimated": false, "is_live_price": true},
+                 "eligible_waivers": ["OPS-EK-2026-01"]},
+      "expected": {"decision": "NON_COMPLIANT",
+                   "checks": {"grade": "pass", "policy": "pass", "cabin": "pass", "fare_class": "pass", "price": "pass", "date": "fail", "carrier": "pass", "approval_threshold": "pass"}},
+      "why": "R6: a travel date two days in the past cannot pass compliance."
+    },
+    {
+      "id": "P11", "name": "grade6_invalid_travel_date",
+      "tags": ["cp002", "date"],
+      "inputs": {"grade": 6, "requested_cabin": null, "origin": "DEL", "destination": "SIN", "travel_date_raw": "2026-02-30",
+                 "flight": {"airline": "AI", "cabin_class": "ECONOMY", "fare_class": "Y", "price_inr": 40000, "fare_class_estimated": false, "is_live_price": true},
+                 "eligible_waivers": []},
+      "expected": {"decision": "NON_COMPLIANT",
+                   "checks": {"grade": "pass", "policy": "pass", "cabin": "pass", "fare_class": "pass", "price": "pass", "date": "fail", "carrier": "pass", "approval_threshold": "pass"}},
+      "why": "R6: 30 February is not a valid date. No waiver can be looked up for an invalid date."
+    },
+    {
+      "id": "P12", "name": "grade5_same_day_travel",
+      "tags": ["cp001", "lead_time", "boundary"],
+      "inputs": {"grade": 5, "requested_cabin": null, "origin": "BLR", "destination": "DXB", "days_ahead": 0,
+                 "flight": {"airline": "AI", "cabin_class": "ECONOMY", "fare_class": "Y", "price_inr": 35000, "fare_class_estimated": false, "is_live_price": true},
+                 "eligible_waivers": ["OPS-EK-2026-01"]},
+      "expected": {"decision": "APPROVAL_REQUIRED",
+                   "checks": {"grade": "pass", "policy": "pass", "cabin": "pass", "fare_class": "pass", "price": "pass", "date": "pass", "advance": "approval", "carrier": "pass", "approval_threshold": "pass"}},
+      "why": "R6/R7: today is a valid date but 0 < 7 days, so VP approval is needed."
+    },
+    {
+      "id": "P13", "name": "grade3_non_preferred_airline",
+      "tags": ["cp001", "carrier"],
+      "inputs": {"grade": 3, "requested_cabin": null, "origin": "HYD", "destination": "DXB", "days_ahead": 12,
+                 "flight": {"airline": "EK", "cabin_class": "ECONOMY", "fare_class": "M", "price_inr": 31000, "fare_class_estimated": false, "is_live_price": true},
+                 "eligible_waivers": []},
+      "expected": {"decision": "APPROVAL_REQUIRED",
+                   "checks": {"grade": "pass", "policy": "pass", "cabin": "pass", "fare_class": "pass", "price": "pass", "date": "pass", "advance": "pass", "carrier": "approval", "approval_threshold": "pass"}},
+      "why": "R8: Emirates is not a CP-001 preferred carrier (AI, 6E). OPS-EK-2026-01 does not cover HYD departures."
+    },
+    {
+      "id": "P14", "name": "grade2_estimated_fare_code",
+      "tags": ["cp001", "fare_estimated"],
+      "inputs": {"grade": 2, "requested_cabin": null, "origin": "BOM", "destination": "SIN", "days_ahead": 10,
+                 "flight": {"airline": "6E", "cabin_class": "ECONOMY", "fare_class": "Y", "price_inr": 22000, "fare_class_estimated": true, "is_live_price": true},
+                 "eligible_waivers": []},
+      "expected": {"decision": "COMPLIANT",
+                   "checks": {"grade": "pass", "policy": "pass", "cabin": "pass", "fare_class": "warning", "price": "pass", "date": "pass", "advance": "pass", "carrier": "pass", "approval_threshold": "pass"}},
+      "why": "R3: Y is allowed but the code was inferred from the cabin, so it is flagged as unverified, not failed."
+    },
+    {
+      "id": "P15", "name": "grade4_deep_discount_q_allowed",
+      "tags": ["cp001", "fare_class"],
+      "inputs": {"grade": 4, "requested_cabin": null, "origin": "BLR", "destination": "BKK", "days_ahead": 8,
+                 "flight": {"airline": "AI", "cabin_class": "ECONOMY", "fare_class": "Q", "price_inr": 18000, "fare_class_estimated": false, "is_live_price": true},
+                 "eligible_waivers": []},
+      "expected": {"decision": "COMPLIANT",
+                   "checks": {"grade": "pass", "policy": "pass", "cabin": "pass", "fare_class": "pass", "price": "pass", "date": "pass", "advance": "pass", "carrier": "pass", "approval_threshold": "pass"}},
+      "why": "R3: Q is an allowed CP-001 code."
+    },
+    {
+      "id": "P16", "name": "grade3_premium_economy_returned",
+      "tags": ["cp001", "cabin_violation", "fare_class"],
+      "inputs": {"grade": 3, "requested_cabin": "PREMIUM_ECONOMY", "origin": "BOM", "destination": "LHR", "days_ahead": 20,
+                 "flight": {"airline": "AI", "cabin_class": "PREMIUM_ECONOMY", "fare_class": "W", "price_inr": 85000, "fare_class_estimated": false, "is_live_price": true},
+                 "eligible_waivers": []},
+      "expected": {"decision": "NON_COMPLIANT",
+                   "checks": {"grade": "pass", "policy": "pass", "cabin": "fail", "fare_class": "fail", "price": "pass", "date": "pass", "advance": "pass", "carrier": "pass", "approval_threshold": "pass"}},
+      "why": "R2/R3: Premium Economy is not a permitted cabin for any policy and W is not an allowed CP-001 code."
+    },
+    {
+      "id": "P17", "name": "cp001_weather_waiver_short_notice",
+      "tags": ["cp001", "waiver_wx", "lead_time"],
+      "inputs": {"grade": 3, "requested_cabin": null, "origin": "BOM", "destination": "SIN", "days_ahead": 3,
+                 "flight": {"airline": "AI", "cabin_class": "ECONOMY", "fare_class": "M", "price_inr": 30000, "fare_class_estimated": false, "is_live_price": true},
+                 "eligible_waivers": ["WX-2026-INDIA"]},
+      "expected": {"decision": "COMPLIANT",
+                   "checks": {"grade": "pass", "policy": "pass", "cabin": "pass", "fare_class": "pass", "price": "pass", "date": "pass", "advance": "waiver", "carrier": "pass", "approval_threshold": "pass"}},
+      "why": "R7: CP-004 reduces the lead time to 2 days for BOM departures; 3 >= 2."
+    },
+    {
+      "id": "P18", "name": "cp001_weather_waiver_still_too_late",
+      "tags": ["cp001", "waiver_wx", "lead_time"],
+      "inputs": {"grade": 4, "requested_cabin": null, "origin": "DEL", "destination": "SIN", "days_ahead": 1,
+                 "flight": {"airline": "AI", "cabin_class": "ECONOMY", "fare_class": "K", "price_inr": 26000, "fare_class_estimated": false, "is_live_price": true},
+                 "eligible_waivers": ["WX-2026-INDIA"]},
+      "expected": {"decision": "APPROVAL_REQUIRED",
+                   "checks": {"grade": "pass", "policy": "pass", "cabin": "pass", "fare_class": "pass", "price": "pass", "date": "pass", "advance": "approval", "carrier": "pass", "approval_threshold": "pass"}},
+      "why": "R7: even the reduced 2-day window is not met at 1 day, so VP approval is still needed."
+    },
+    {
+      "id": "P19", "name": "cp001_weather_waiver_y_fare",
+      "tags": ["cp001", "waiver_wx", "fare_class"],
+      "inputs": {"grade": 2, "requested_cabin": null, "origin": "BOM", "destination": "LHR", "days_ahead": 5,
+                 "flight": {"airline": "AI", "cabin_class": "ECONOMY", "fare_class": "Y", "price_inr": 70000, "fare_class_estimated": false, "is_live_price": true},
+                 "eligible_waivers": ["WX-2026-INDIA"]},
+      "expected": {"decision": "COMPLIANT",
+                   "checks": {"grade": "pass", "policy": "pass", "cabin": "pass", "fare_class": "pass", "price": "pass", "date": "pass", "advance": "waiver", "carrier": "pass", "approval_threshold": "pass"}},
+      "why": "R10: Y is already an allowed CP-001 code, so the waiver's Y-upgrade clause leaves the fare check as pass; the 5-day booking uses the waiver's 2-day window."
+    },
+    {
+      "id": "P20", "name": "cp001_weather_waiver_does_not_lift_cap",
+      "tags": ["cp001", "waiver_wx", "over_cap"],
+      "inputs": {"grade": 1, "requested_cabin": null, "origin": "BOM", "destination": "JFK", "days_ahead": 4,
+                 "flight": {"airline": "AI", "cabin_class": "ECONOMY", "fare_class": "Y", "price_inr": 158000, "fare_class_estimated": false, "is_live_price": true},
+                 "eligible_waivers": ["WX-2026-INDIA"]},
+      "expected": {"decision": "NON_COMPLIANT",
+                   "checks": {"grade": "pass", "policy": "pass", "cabin": "pass", "fare_class": "pass", "price": "fail", "date": "pass", "advance": "waiver", "carrier": "pass", "approval_threshold": "approval"}},
+      "why": "R4/R7: the weather waiver relaxes lead time only; INR 158,000 still breaks the 150,000 cap."
+    },
+    {
+      "id": "P21", "name": "grade6_long_haul_business",
+      "tags": ["cp002", "long_haul"],
+      "inputs": {"grade": 6, "requested_cabin": null, "origin": "BOM", "destination": "LHR", "days_ahead": 10,
+                 "flight": {"airline": "AI", "cabin_class": "BUSINESS", "fare_class": "J", "price_inr": 240000, "fare_class_estimated": false, "is_live_price": true},
+                 "eligible_waivers": []},
+      "expected": {"decision": "COMPLIANT",
+                   "checks": {"grade": "pass", "policy": "pass", "cabin": "pass", "fare_class": "pass", "price": "pass", "date": "pass", "advance": "pass", "carrier": "pass", "approval_threshold": "pass"}},
+      "why": "R2: Grade 6 may fly Business to long-haul LHR; INR 240,000 is under the 400,000 threshold and 500,000 cap."
+    },
+    {
+      "id": "P22", "name": "grade7_short_haul_business_request_adjusted",
+      "tags": ["cp002", "cabin_adjusted", "short_haul"],
+      "inputs": {"grade": 7, "requested_cabin": "BUSINESS", "origin": "BOM", "destination": "DXB", "days_ahead": 10,
+                 "flight": {"airline": "AI", "cabin_class": "ECONOMY", "fare_class": "Y", "price_inr": 38000, "fare_class_estimated": false, "is_live_price": true},
+                 "eligible_waivers": ["OPS-EK-2026-01"]},
+      "expected": {"decision": "COMPLIANT",
+                   "checks": {"grade": "pass", "policy": "pass", "cabin": "adjusted", "fare_class": "pass", "price": "pass", "date": "pass", "advance": "pass", "carrier": "pass", "approval_threshold": "pass"}},
+      "why": "R2: DXB is short-haul, so Grade 7's Business request is adjusted to Economy."
+    },
+    {
+      "id": "P23", "name": "grade7_short_haul_business_returned",
+      "tags": ["cp002", "cabin_violation", "short_haul"],
+      "inputs": {"grade": 7, "requested_cabin": null, "origin": "DEL", "destination": "DXB", "days_ahead": 10,
+                 "flight": {"airline": "EK", "cabin_class": "BUSINESS", "fare_class": "C", "price_inr": 95000, "fare_class_estimated": false, "is_live_price": true},
+                 "eligible_waivers": ["OPS-EK-2026-01"]},
+      "expected": {"decision": "NON_COMPLIANT",
+                   "checks": {"grade": "pass", "policy": "pass", "cabin": "fail", "fare_class": "pass", "price": "pass", "date": "pass", "advance": "pass", "carrier": "pass", "approval_threshold": "pass"}},
+      "why": "R2: Business on short-haul DXB is not permitted for Grade 7, even though code C is a CP-002 code."
+    },
+    {
+      "id": "P24", "name": "band6_singapore_business_violation",
+      "tags": ["cp002", "cabin_violation", "carrier", "prompt_text"],
+      "inputs": {"prompt": "Band 6 manager needs business class from BOM to SIN", "requested_cabin": "BUSINESS", "origin": "BOM", "destination": "SIN", "days_ahead": 14,
+                 "flight": {"airline": "SQ", "cabin_class": "BUSINESS", "fare_class": "J", "price_inr": 120000, "fare_class_estimated": false, "is_live_price": true},
+                 "eligible_waivers": []},
+      "expected": {"decision": "NON_COMPLIANT",
+                   "checks": {"grade": "pass", "policy": "pass", "cabin": "fail", "fare_class": "pass", "price": "pass", "date": "pass", "advance": "pass", "carrier": "approval", "approval_threshold": "pass"}},
+      "why": "R2/R8: SIN (3,900 km) is short-haul, so Business is not permitted for Band 6; SQ is not a CP-002 preferred carrier."
+    },
+    {
+      "id": "P25", "name": "grade7_paris_business",
+      "tags": ["cp002", "long_haul"],
+      "inputs": {"grade": 7, "requested_cabin": "BUSINESS", "origin": "DEL", "destination": "CDG", "days_ahead": 12,
+                 "flight": {"airline": "AI", "cabin_class": "BUSINESS", "fare_class": "C", "price_inr": 260000, "fare_class_estimated": false, "is_live_price": true},
+                 "eligible_waivers": []},
+      "expected": {"decision": "COMPLIANT",
+                   "checks": {"grade": "pass", "policy": "pass", "cabin": "pass", "fare_class": "pass", "price": "pass", "date": "pass", "advance": "pass", "carrier": "pass", "approval_threshold": "pass"}},
+      "why": "R2: CDG (6,600 km seed route) is long-haul, so the Business request is permitted."
+    },
+    {
+      "id": "P26", "name": "grade7_deep_discount_q_not_allowed",
+      "tags": ["cp002", "fare_class"],
+      "inputs": {"grade": 7, "requested_cabin": null, "origin": "BLR", "destination": "DXB", "days_ahead": 9,
+                 "flight": {"airline": "AI", "cabin_class": "ECONOMY", "fare_class": "Q", "price_inr": 21000, "fare_class_estimated": false, "is_live_price": true},
+                 "eligible_waivers": ["OPS-EK-2026-01"]},
+      "expected": {"decision": "NON_COMPLIANT",
+                   "checks": {"grade": "pass", "policy": "pass", "cabin": "pass", "fare_class": "fail", "price": "pass", "date": "pass", "advance": "pass", "carrier": "pass", "approval_threshold": "pass"}},
+      "why": "R3: CP-002 allows Y, M, K, J, C, D; deep-discount Q is not on the list."
+    },
+    {
+      "id": "P27", "name": "grade8_traveller_default_short_haul_business",
+      "tags": ["cp002", "traveller_default", "prompt_text", "short_haul"],
+      "inputs": {"prompt": "Book business class for Rajesh Kumar from BOM to DXB", "passenger": "Rajesh Kumar", "requested_cabin": "BUSINESS", "origin": "BOM", "destination": "DXB", "days_ahead": 9,
+                 "flight": {"airline": "EK", "cabin_class": "BUSINESS", "fare_class": "J", "price_inr": 110000, "fare_class_estimated": false, "is_live_price": true},
+                 "eligible_waivers": ["OPS-EK-2026-01"]},
+      "expected": {"decision": "COMPLIANT",
+                   "checks": {"grade": "pass", "policy": "pass", "cabin": "pass", "fare_class": "pass", "price": "pass", "date": "pass", "advance": "pass", "carrier": "pass", "approval_threshold": "pass"}},
+      "why": "R12/R2: Rajesh Kumar is Band 8, who may fly Business on all routes; EK is a CP-002 preferred carrier."
+    },
+    {
+      "id": "P28", "name": "grade8_first_class_violation",
+      "tags": ["cp002", "cabin_violation", "first"],
+      "inputs": {"grade": 8, "requested_cabin": "FIRST", "origin": "BOM", "destination": "LHR", "days_ahead": 15,
+                 "flight": {"airline": "AI", "cabin_class": "FIRST", "fare_class": "F", "price_inr": 450000, "fare_class_estimated": false, "is_live_price": true},
+                 "eligible_waivers": []},
+      "expected": {"decision": "NON_COMPLIANT",
+                   "checks": {"grade": "pass", "policy": "pass", "cabin": "fail", "fare_class": "fail", "price": "pass", "date": "pass", "advance": "pass", "carrier": "pass", "approval_threshold": "approval"}},
+      "why": "R2/R3: First is Grade 9 only and F is not a CP-002 code; INR 450,000 is also above the 400,000 threshold."
+    },
+    {
+      "id": "P29", "name": "grade8_above_approval_threshold",
+      "tags": ["cp002", "approval_threshold"],
+      "inputs": {"grade": 8, "requested_cabin": null, "origin": "BOM", "destination": "JFK", "days_ahead": 20,
+                 "flight": {"airline": "AI", "cabin_class": "BUSINESS", "fare_class": "J", "price_inr": 430000, "fare_class_estimated": false, "is_live_price": true},
+                 "eligible_waivers": []},
+      "expected": {"decision": "APPROVAL_REQUIRED",
+                   "checks": {"grade": "pass", "policy": "pass", "cabin": "pass", "fare_class": "pass", "price": "pass", "date": "pass", "advance": "pass", "carrier": "pass", "approval_threshold": "approval"}},
+      "why": "R5: INR 430,000 is under the 500,000 cap but above the 400,000 threshold."
+    },
+    {
+      "id": "P30", "name": "grade8_over_fare_cap",
+      "tags": ["cp002", "over_cap"],
+      "inputs": {"grade": 8, "requested_cabin": null, "origin": "DEL", "destination": "JFK", "days_ahead": 20,
+                 "flight": {"airline": "AI", "cabin_class": "BUSINESS", "fare_class": "J", "price_inr": 520000, "fare_class_estimated": false, "is_live_price": true},
+                 "eligible_waivers": []},
+      "expected": {"decision": "NON_COMPLIANT",
+                   "checks": {"grade": "pass", "policy": "pass", "cabin": "pass", "fare_class": "pass", "price": "fail", "date": "pass", "advance": "pass", "carrier": "pass", "approval_threshold": "approval"}},
+      "why": "R4: INR 520,000 exceeds the CP-002 cap of 500,000."
+    },
+    {
+      "id": "P31", "name": "grade6_under_advance_purchase",
+      "tags": ["cp002", "lead_time"],
+      "inputs": {"grade": 6, "requested_cabin": null, "origin": "BLR", "destination": "BKK", "days_ahead": 2,
+                 "flight": {"airline": "AI", "cabin_class": "ECONOMY", "fare_class": "M", "price_inr": 24000, "fare_class_estimated": false, "is_live_price": true},
+                 "eligible_waivers": []},
+      "expected": {"decision": "APPROVAL_REQUIRED",
+                   "checks": {"grade": "pass", "policy": "pass", "cabin": "pass", "fare_class": "pass", "price": "pass", "date": "pass", "advance": "approval", "carrier": "pass", "approval_threshold": "pass"}},
+      "why": "R7: 2 days is inside the 3-day CP-002 lead time; no waiver applies to BLR."
+    },
+    {
+      "id": "P32", "name": "grade7_london_short_notice_no_written_exception",
+      "tags": ["cp002", "lead_time", "long_haul"],
+      "inputs": {"grade": 7, "requested_cabin": null, "origin": "BLR", "destination": "LHR", "days_ahead": 1,
+                 "flight": {"airline": "AI", "cabin_class": "BUSINESS", "fare_class": "J", "price_inr": 280000, "fare_class_estimated": false, "is_live_price": true},
+                 "eligible_waivers": []},
+      "expected": {"decision": "APPROVAL_REQUIRED",
+                   "checks": {"grade": "pass", "policy": "pass", "cabin": "pass", "fare_class": "pass", "price": "pass", "date": "pass", "advance": "approval", "carrier": "pass", "approval_threshold": "pass"}},
+      "why": "R7: CP-002 says 'Must book at least 3 days in advance'. No written source gives LHR/JFK an exception, so 1 day needs VP approval."
+    },
+    {
+      "id": "P33", "name": "cp002_weather_waiver_short_notice",
+      "tags": ["cp002", "waiver_wx", "lead_time"],
+      "inputs": {"grade": 6, "requested_cabin": null, "origin": "BOM", "destination": "SIN", "days_ahead": 2,
+                 "flight": {"airline": "AI", "cabin_class": "ECONOMY", "fare_class": "Y", "price_inr": 36000, "fare_class_estimated": false, "is_live_price": true},
+                 "eligible_waivers": ["WX-2026-INDIA"]},
+      "expected": {"decision": "COMPLIANT",
+                   "checks": {"grade": "pass", "policy": "pass", "cabin": "pass", "fare_class": "pass", "price": "pass", "date": "pass", "advance": "waiver", "carrier": "pass", "approval_threshold": "pass"}},
+      "why": "R7: CP-004 gives every traveller departing BOM a 2-day lead time while WX-2026-INDIA is active; 2 >= 2."
+    },
+    {
+      "id": "P34", "name": "grade9_first_class_requested",
+      "tags": ["cp003", "first"],
+      "inputs": {"grade": 9, "requested_cabin": "FIRST", "origin": "BOM", "destination": "JFK", "days_ahead": 12,
+                 "flight": {"airline": "AI", "cabin_class": "FIRST", "fare_class": "F", "price_inr": 1250000, "fare_class_estimated": false, "is_live_price": true},
+                 "eligible_waivers": []},
+      "expected": {"decision": "COMPLIANT",
+                   "checks": {"grade": "pass", "policy": "pass", "cabin": "pass", "fare_class": "pass", "price": "pass", "date": "pass", "advance": "pass", "carrier": "pass", "approval_threshold": "pass"}},
+      "why": "R2/R4/R5: Grade 9 may fly First when requested; CP-003 has no fare cap and no approval threshold."
+    },
+    {
+      "id": "P35", "name": "level9_same_day_british_airways",
+      "tags": ["cp003", "lead_time", "prompt_text"],
+      "inputs": {"prompt": "Level 9 executive needs a same-day flight from BOM to LHR", "requested_cabin": null, "origin": "BOM", "destination": "LHR", "days_ahead": 0,
+                 "flight": {"airline": "BA", "cabin_class": "BUSINESS", "fare_class": "J", "price_inr": 320000, "fare_class_estimated": false, "is_live_price": true},
+                 "eligible_waivers": ["WX-2026-INDIA"]},
+      "expected": {"decision": "COMPLIANT",
+                   "checks": {"grade": "pass", "policy": "pass", "cabin": "pass", "fare_class": "pass", "price": "pass", "date": "pass", "advance": "pass", "carrier": "pass", "approval_threshold": "pass"}},
+      "why": "R7/R8: CP-003 allows same-day booking and lists BA as preferred; Business is the Grade 9 default."
+    },
+    {
+      "id": "P36", "name": "grade9_economy_group_fare",
+      "tags": ["cp003", "fare_class"],
+      "inputs": {"grade": 9, "requested_cabin": "ECONOMY", "origin": "BLR", "destination": "SIN", "days_ahead": 6,
+                 "flight": {"airline": "SQ", "cabin_class": "ECONOMY", "fare_class": "G", "price_inr": 30000, "fare_class_estimated": false, "is_live_price": true},
+                 "eligible_waivers": []},
+      "expected": {"decision": "COMPLIANT",
+                   "checks": {"grade": "pass", "policy": "pass", "cabin": "pass", "fare_class": "pass", "price": "pass", "date": "pass", "advance": "pass", "carrier": "pass", "approval_threshold": "pass"}},
+      "why": "R2/R3: the Economy request is permitted for Grade 9; G is an allowed CP-003 code; SQ is preferred."
+    },
+    {
+      "id": "P37", "name": "grade9_non_preferred_airline",
+      "tags": ["cp003", "carrier"],
+      "inputs": {"grade": 9, "requested_cabin": null, "origin": "DEL", "destination": "CDG", "days_ahead": 10,
+                 "flight": {"airline": "AF", "cabin_class": "BUSINESS", "fare_class": "J", "price_inr": 300000, "fare_class_estimated": false, "is_live_price": true},
+                 "eligible_waivers": []},
+      "expected": {"decision": "APPROVAL_REQUIRED",
+                   "checks": {"grade": "pass", "policy": "pass", "cabin": "pass", "fare_class": "pass", "price": "pass", "date": "pass", "advance": "pass", "carrier": "approval", "approval_threshold": "pass"}},
+      "why": "R8: Air France is not on the CP-003 preferred list."
+    },
+    {
+      "id": "P38", "name": "grade9_past_travel_date",
+      "tags": ["cp003", "date"],
+      "inputs": {"grade": 9, "requested_cabin": null, "origin": "BOM", "destination": "LHR", "days_ahead": -1,
+                 "flight": {"airline": "AI", "cabin_class": "BUSINESS", "fare_class": "J", "price_inr": 300000, "fare_class_estimated": false, "is_live_price": true},
+                 "eligible_waivers": []},
+      "expected": {"decision": "NON_COMPLIANT",
+                   "checks": {"grade": "pass", "policy": "pass", "cabin": "pass", "fare_class": "pass", "price": "pass", "date": "fail", "carrier": "pass", "approval_threshold": "pass"}},
+      "why": "R6: a 0-day lead time does not make a past date valid."
+    },
+    {
+      "id": "P39", "name": "policy_unavailable",
+      "tags": ["cp001", "policy_unavailable"],
+      "inputs": {"grade": 4, "requested_cabin": null, "origin": "BLR", "destination": "BKK", "days_ahead": 10,
+                 "flight": {"airline": "AI", "cabin_class": "ECONOMY", "fare_class": "M", "price_inr": 20000, "fare_class_estimated": false, "is_live_price": true},
+                 "eligible_waivers": [], "policy_available": false},
+      "expected": {"decision": "NON_COMPLIANT",
+                   "checks": {"grade": "pass", "policy": "fail", "date": "pass"}},
+      "why": "R9: without the CP-001 record nothing can be verified, so the booking cannot pass."
+    },
+    {
+      "id": "P40", "name": "corp_ai_demo_discount_under_threshold",
+      "tags": ["cp001", "waiver_corp_ai", "approval_threshold"],
+      "inputs": {"grade": 3, "requested_cabin": null, "origin": "BOM", "destination": "LHR", "days_ahead": 14,
+                 "flight": {"airline": "AI", "cabin_class": "ECONOMY", "fare_class": "Y", "price_inr": 110000, "fare_class_estimated": false, "is_live_price": false},
+                 "eligible_waivers": ["CORP-AI-ANNUAL"]},
+      "expected": {"decision": "COMPLIANT",
+                   "checks": {"grade": "pass", "policy": "pass", "cabin": "pass", "fare_class": "pass", "price": "pass", "date": "pass", "advance": "pass", "carrier": "pass", "approval_threshold": "pass"}},
+      "why": "R10: the demo fare INR 110,000 less 12% is INR 96,800, which is not above the 100,000 threshold."
+    },
+    {
+      "id": "P41", "name": "corp_ai_live_fare_not_discounted",
+      "tags": ["cp001", "waiver_corp_ai", "approval_threshold"],
+      "inputs": {"grade": 3, "requested_cabin": null, "origin": "DEL", "destination": "LHR", "days_ahead": 14,
+                 "flight": {"airline": "AI", "cabin_class": "ECONOMY", "fare_class": "Y", "price_inr": 110000, "fare_class_estimated": false, "is_live_price": true},
+                 "eligible_waivers": ["CORP-AI-ANNUAL"]},
+      "expected": {"decision": "APPROVAL_REQUIRED",
+                   "checks": {"grade": "pass", "policy": "pass", "cabin": "pass", "fare_class": "pass", "price": "pass", "date": "pass", "advance": "pass", "carrier": "pass", "approval_threshold": "approval"}},
+      "why": "R10: live comparison fares are not discounted, so INR 110,000 is above the threshold."
+    },
+    {
+      "id": "P42", "name": "corp_ai_is_not_a_lead_time_waiver",
+      "tags": ["cp001", "waiver_corp_ai", "lead_time"],
+      "inputs": {"grade": 2, "requested_cabin": null, "origin": "MAA", "destination": "KUL", "days_ahead": 3,
+                 "flight": {"airline": "AI", "cabin_class": "ECONOMY", "fare_class": "M", "price_inr": 24000, "fare_class_estimated": false, "is_live_price": false},
+                 "eligible_waivers": ["CORP-AI-ANNUAL"]},
+      "expected": {"decision": "APPROVAL_REQUIRED",
+                   "checks": {"grade": "pass", "policy": "pass", "cabin": "pass", "fare_class": "pass", "price": "pass", "date": "pass", "advance": "approval", "carrier": "pass", "approval_threshold": "pass"}},
+      "why": "R10/R7: the Air India discount does not relax the 7-day lead time; 3 days needs VP approval."
+    },
+    {
+      "id": "P43", "name": "corp_ai_discount_only_for_air_india",
+      "tags": ["cp001", "waiver_corp_ai", "carrier", "approval_threshold"],
+      "inputs": {"grade": 4, "requested_cabin": null, "origin": "BLR", "destination": "DXB", "days_ahead": 10,
+                 "flight": {"airline": "EK", "cabin_class": "ECONOMY", "fare_class": "Y", "price_inr": 104000, "fare_class_estimated": false, "is_live_price": false},
+                 "eligible_waivers": ["OPS-EK-2026-01", "CORP-AI-ANNUAL"]},
+      "expected": {"decision": "APPROVAL_REQUIRED",
+                   "checks": {"grade": "pass", "policy": "pass", "cabin": "pass", "fare_class": "pass", "price": "pass", "date": "pass", "advance": "pass", "carrier": "approval", "approval_threshold": "approval"}},
+      "why": "R10/R8: the discount is for Air India only, so the Emirates fare stays at INR 104,000 (above threshold); EK is not CP-001 preferred."
+    },
+    {
+      "id": "P44", "name": "corp_ai_discount_brings_fare_under_cap",
+      "tags": ["cp001", "waiver_corp_ai", "over_cap", "approval_threshold"],
+      "inputs": {"grade": 5, "requested_cabin": null, "origin": "BOM", "destination": "JFK", "days_ahead": 20,
+                 "flight": {"airline": "AI", "cabin_class": "ECONOMY", "fare_class": "Y", "price_inr": 168000, "fare_class_estimated": false, "is_live_price": false},
+                 "eligible_waivers": ["CORP-AI-ANNUAL"]},
+      "expected": {"decision": "APPROVAL_REQUIRED",
+                   "checks": {"grade": "pass", "policy": "pass", "cabin": "pass", "fare_class": "pass", "price": "pass", "date": "pass", "advance": "pass", "carrier": "pass", "approval_threshold": "approval"}},
+      "why": "R10/R4/R5: INR 168,000 less 12% is INR 147,840, within the 150,000 cap but above the 100,000 threshold."
+    },
+    {
+      "id": "P45", "name": "band4_traveller_default_business_request",
+      "tags": ["cp001", "traveller_default", "prompt_text", "cabin_adjusted"],
+      "inputs": {"prompt": "Book business class for Priya Sharma from DEL to LHR", "passenger": "Priya Sharma", "requested_cabin": "BUSINESS", "origin": "DEL", "destination": "LHR", "days_ahead": 21,
+                 "flight": {"airline": "AI", "cabin_class": "ECONOMY", "fare_class": "Y", "price_inr": 72000, "fare_class_estimated": false, "is_live_price": true},
+                 "eligible_waivers": []},
+      "expected": {"decision": "COMPLIANT",
+                   "checks": {"grade": "pass", "policy": "pass", "cabin": "adjusted", "fare_class": "pass", "price": "pass", "date": "pass", "advance": "pass", "carrier": "pass", "approval_threshold": "pass"}},
+      "why": "R12/R2: Priya Sharma is Band 4, Economy only, so the Business request is adjusted."
+    },
+    {
+      "id": "P46", "name": "word_first_is_not_a_cabin_request",
+      "tags": ["cp001", "prompt_text"],
+      "inputs": {"prompt": "Book my first trip to Singapore for a grade 3 employee, BOM to SIN", "requested_cabin": null, "origin": "BOM", "destination": "SIN", "days_ahead": 10,
+                 "flight": {"airline": "AI", "cabin_class": "ECONOMY", "fare_class": "M", "price_inr": 26000, "fare_class_estimated": false, "is_live_price": true},
+                 "eligible_waivers": []},
+      "expected": {"decision": "COMPLIANT",
+                   "checks": {"grade": "pass", "policy": "pass", "cabin": "pass", "fare_class": "pass", "price": "pass", "date": "pass", "advance": "pass", "carrier": "pass", "approval_threshold": "pass"}},
+      "why": "R2: 'my first trip' asks for no cabin, so nothing was adjusted."
+    }
+  ]
+}
