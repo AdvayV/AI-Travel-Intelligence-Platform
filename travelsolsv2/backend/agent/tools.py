@@ -1,6 +1,5 @@
 import json
 import logging
-import httpx
 from datetime import datetime, date
 try:
     from langchain_classic.agents import Tool
@@ -13,16 +12,10 @@ except ImportError:
 from travel.flight_search import search_flights_formatted
 from travel.pnr_builder import create_pnr_api
 from graph.neo4j_client import get_corporate_policy, get_active_waivers, write_booking
+from weather_client import AIRPORT_COORDS as WEATHER_AIRPORTS, get_weather_detail
 
 logger = logging.getLogger(__name__)
 
-AIRPORT_COORDS = {
-    "DXB": (25.2532, 55.3657), "LHR": (51.4700, -0.4543), "SIN": (1.3644, 103.9915),
-    "BKK": (13.6900, 100.7501), "JFK": (40.6413, -73.7781), "DOH": (25.2730, 51.6080),
-    "KUL": (2.7456, 101.7099), "NRT": (35.7647, 140.3863), "CDG": (49.0097, 2.5479),
-    "SYD": (-33.9399, 151.1753), "BOM": (19.0896, 72.8656), "DEL": (28.5562, 77.1000),
-    "BLR": (13.1986, 77.7066), "MAA": (12.9941, 80.1709), "HYD": (17.2403, 78.4294)
-}
 
 def parse_args(input_str: str) -> list:
     """Helper to parse tool arguments from JSON or comma-separated formats."""
@@ -206,56 +199,43 @@ def get_weather_risk_tool(input_str: str) -> str:
             if 0 <= delta < 16:
                 day_offset = delta
     
-    if airport not in AIRPORT_COORDS:
+    if airport not in WEATHER_AIRPORTS:
         return f"Airport code {airport} coordinates not found in system coords database. Assuming LOW weather risk."
-        
-    lat, lon = AIRPORT_COORDS[airport]
-    url = (
-        f"https://api.open-meteo.com/v1/forecast"
-        f"?latitude={lat}&longitude={lon}"
-        f"&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,weather_code"
-        f"&forecast_days=16"
-        f"&timezone=auto"
-    )
-    
+
+    # Reuse the shared weather feed (in-memory + disk cache, single-flight per airport)
+    # instead of calling Open-Meteo directly on every booking request.
     try:
-        resp = httpx.get(url, timeout=10)
-        resp.raise_for_status()
-        data = resp.json()
-        daily = data.get("daily", {})
-        weathercodes = daily.get("weather_code", daily.get("weathercode", []))
-        temp_maxes = daily.get("temperature_2m_max", [])
-        
-        points = 0.0
-        days = min(16, len(weathercodes))
+        forecast_days = get_weather_detail(airport).get("days", [])
+        days = len(forecast_days)
         if days == 0:
             return f"Weather data unavailable for {airport}. Assuming MODERATE risk."
-            
-        for i in range(days):
-            wc = weathercodes[i] or 0
-            tmax = temp_maxes[i]
-            
+
+        points = 0.0
+        for day in forecast_days:
+            wc = day.get("weather_code") or 0
+            tmax = day.get("temp_max_c")
+
             if wc < 50:
                 points += 1.0
             elif 50 <= wc <= 69:
                 points += 0.3
-            
+
             if tmax is not None:
                 if 18 <= tmax <= 30:
                     points += 0.5
                 elif tmax > 38:
                     points -= 0.5
-                    
+
         max_points = days * 1.5
         score = max(0.0, min(1.0, points / max_points))
-        
+
         if score >= 0.8:
             risk = "LOW weather risk"
         elif score >= 0.5:
             risk = "MODERATE weather risk (Mild precipitation or high/low temperature warnings)"
         else:
             risk = "HIGH weather risk (Severe weather patterns, potential monsoon or schedule disruptions forecasted)"
-            
+
         # Translate WMO weather code to English description
         wmo_codes = {
             0: "Clear sky ☀️",
@@ -267,15 +247,16 @@ def get_weather_risk_tool(input_str: str) -> str:
             80: "Slight rain showers 🌦", 81: "Moderate rain showers 🌦", 82: "Violent rain showers 🌦",
             95: "Thunderstorm ⛈", 96: "Thunderstorm ⛈", 99: "Thunderstorm ⛈"
         }
-        
-        wc_val = weathercodes[day_offset] if day_offset < len(weathercodes) else 0
-        tmax_val = temp_maxes[day_offset] if day_offset < len(temp_maxes) else 25.0
+
+        target_day = forecast_days[day_offset] if day_offset < days else {}
+        wc_val = target_day.get("weather_code") or 0
+        tmax_val = target_day.get("temp_max_c", 25.0)
         weather_desc = wmo_codes.get(wc_val, "Fair weather")
-        
+
         date_label = f"on {target_date}" if target_date else "today"
         return f"Weather report for {airport} {date_label}: Risk Level: {risk} (Stability Score: {round(score * 100)}%). Forecasted conditions: Temperature: {tmax_val}°C, condition: {weather_desc}."
     except Exception as e:
-        logger.warning(f"Weather API failed for {airport}: {e}")
+        logger.warning(f"Weather lookup failed for {airport}: {e}")
         return f"Weather API check failed for {airport} due to network timeout. Returning default: MODERATE weather risk (Safety warning: weather conditions should be checked manually before flight confirmation)."
 
 # --- Tool 5: create_pnr ---
