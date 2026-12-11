@@ -28,13 +28,29 @@ def load_cases() -> list[dict]:
 
 def ensure_index(client: ChromaClient) -> dict:
     """Seed the same collections the API seeds at startup, without touching Neo4j."""
-    from vector.document_loader import load_documents
-    load_documents()
-    if not client.get_documents("policy_documents") and PDF_PATH.exists():
-        from graph.pdf_ingestor import _index_to_chroma, chunk_text, extract_text_from_pdf
-        chunks = chunk_text(extract_text_from_pdf(str(PDF_PATH)), chunk_size=600, overlap=100)
-        _index_to_chroma(PDF_PATH.stem, chunks)
+    from unittest.mock import patch
+    from vector import chroma_client, document_loader
+    with patch.object(document_loader, "ChromaClient", return_value=client), \
+         patch.object(chroma_client, "ChromaClient", return_value=client):
+        document_loader.load_documents()
+        if not client.get_documents("policy_documents") and PDF_PATH.exists():
+            from graph.pdf_ingestor import _index_to_chroma, chunk_text, extract_text_from_pdf
+            chunks = chunk_text(extract_text_from_pdf(str(PDF_PATH)), chunk_size=600, overlap=100)
+            _index_to_chroma(PDF_PATH.stem, chunks)
     return client.status()
+
+
+def fresh_index() -> tuple[ChromaClient, dict]:
+    """Build a new vector index from the source documents in a temporary folder.
+
+    The API re-seeds its own store on every startup, and repeated upserts into an
+    approximate (HNSW) index shift near-tie rankings between runs. Building a fresh
+    index each time keeps the eval reproducible and leaves the app's store untouched."""
+    import tempfile
+    client = object.__new__(ChromaClient)
+    client._initialized = False
+    client.__init__(path=tempfile.mkdtemp(prefix="retrieval-eval-"))
+    return client, ensure_index(client)
 
 
 def _key(chunk: dict) -> str:
@@ -42,8 +58,7 @@ def _key(chunk: dict) -> str:
 
 
 def run_retrieval_eval(modes=RETRIEVAL_MODES) -> dict:
-    client = ChromaClient()
-    status = ensure_index(client)
+    client, status = fresh_index()
     cases = load_cases()
     results = {}
     for mode in modes:
