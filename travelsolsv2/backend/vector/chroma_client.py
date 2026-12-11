@@ -1,5 +1,7 @@
 import logging
 import re
+import threading
+from collections import OrderedDict
 from pathlib import Path
 
 
@@ -95,6 +97,13 @@ class ChromaClient:
             return
         self.use_mock = not CHROMA_AVAILABLE
         self.mock_client = MockChromaClient()
+        # Read-path caches. The API process is the only writer, and every write below
+        # invalidates them, so a request never needs to re-read unchanged collections.
+        self._cache_lock = threading.RLock()
+        self._collections = {}
+        self._documents = {}
+        self._counts = {}
+        self._query_embeddings = OrderedDict()
         self.client = None
         self.embedding_fn = None
         self.last_error = None
@@ -113,22 +122,68 @@ class ChromaClient:
     def get_or_create_collection(self, name):
         if self.use_mock:
             return self.mock_client.get_or_create_collection(name)
+        with self._cache_lock:
+            if name in self._collections:
+                return self._collections[name]
         try:
-            return self.client.get_collection(name=name, embedding_function=self.embedding_fn)
+            collection = self.client.get_collection(name=name, embedding_function=self.embedding_fn)
         except chromadb.errors.NotFoundError:
-            return self.client.get_or_create_collection(name=name, embedding_function=self.embedding_fn,
-                                                        configuration={"hnsw": {"space": "cosine"}})
+            collection = self.client.get_or_create_collection(name=name, embedding_function=self.embedding_fn,
+                                                              configuration={"hnsw": {"space": "cosine"}})
+        with self._cache_lock:
+            self._collections[name] = collection
+        return collection
+
+    def invalidate(self, collection_name=None):
+        """Drop cached documents/counts after a write (all collections when no name is given)."""
+        with self._cache_lock:
+            if collection_name is None:
+                self._documents.clear()
+                self._counts.clear()
+            else:
+                self._documents.pop(collection_name, None)
+                self._counts.pop(collection_name, None)
+
+    def embed_query(self, text):
+        """Embed a query once and reuse it for every collection (they share one model)."""
+        with self._cache_lock:
+            if text in self._query_embeddings:
+                self._query_embeddings.move_to_end(text)
+                return self._query_embeddings[text]
+        vector = self.embedding_fn([text])[0]
+        with self._cache_lock:
+            self._query_embeddings[text] = vector
+            while len(self._query_embeddings) > 256:
+                self._query_embeddings.popitem(last=False)
+        return vector
+
+    def _count(self, collection_name, collection):
+        with self._cache_lock:
+            if collection_name in self._counts:
+                return self._counts[collection_name]
+        count = collection.count()
+        with self._cache_lock:
+            self._counts[collection_name] = count
+        return count
 
     def get_documents(self, collection_name):
         if self.use_mock:
             return self.mock_client.get_documents(collection_name)
+        with self._cache_lock:
+            cached = self._documents.get(collection_name)
+        if cached is not None:
+            return [dict(item) for item in cached]
         try:
             result = self.get_or_create_collection(collection_name).get(include=["documents", "metadatas"])
             documents = result.get("documents") or []
             metadata = result.get("metadatas") or [{} for _ in documents]
             self.mock_client.add_documents(collection_name, documents, result["ids"], metadata)
-            return [{"id": identifier, "document": document, "metadata": meta or {}}
-                    for identifier, document, meta in zip(result["ids"], documents, metadata)]
+            items = [{"id": identifier, "document": document, "metadata": meta or {}}
+                     for identifier, document, meta in zip(result["ids"], documents, metadata)]
+            with self._cache_lock:
+                self._documents[collection_name] = items
+                self._counts[collection_name] = len(items)
+            return [dict(item) for item in items]
         except Exception as error:
             logger.warning("Cannot read Chroma collection %s: %s", collection_name, error)
             self.last_error = f"Cannot read persistent collection {collection_name}; using memory mirror."
@@ -144,8 +199,10 @@ class ChromaClient:
             return {"persisted": False, "count": len(docs)}
         try:
             self.get_or_create_collection(collection_name).upsert(documents=docs, ids=ids, metadatas=metadatas)
+            self.invalidate(collection_name)
             return {"persisted": True, "count": len(docs)}
         except Exception as error:
+            self.invalidate(collection_name)
             logger.warning("Chroma upsert failed for %s: %s", collection_name, error)
             self.last_error = f"Upsert failed for {collection_name}; documents retained only in memory."
             return {"persisted": False, "count": len(docs)}
@@ -158,10 +215,12 @@ class ChromaClient:
 
         try:
             collection = self.get_or_create_collection(collection_name)
-            count = collection.count()
+            count = self._count(collection_name, collection)
             if not count:
                 return []
-            results = collection.query(query_texts=[query_text], n_results=min(n_results, count),
+            query_input = ({"query_embeddings": [self.embed_query(query_text)]} if self.embedding_fn is not None
+                           else {"query_texts": [query_text]})
+            results = collection.query(**query_input, n_results=min(n_results, count),
                                        include=["documents", "metadatas", "distances"])
             configuration = getattr(collection, "configuration_json", {})
             configuration = configuration if isinstance(configuration, dict) else {}
@@ -177,6 +236,7 @@ class ChromaClient:
         except Exception as error:
             logger.warning("Semantic query failed for %s: %s", collection_name, error)
             self.last_error = f"Semantic query failed for {collection_name}; using lexical retrieval."
+            self.invalidate(collection_name)
             self.get_documents(collection_name)
             return self.mock_client.query(collection_name, query_text, n_results)
 
@@ -188,6 +248,7 @@ class ChromaClient:
             if not self.use_mock and result["persisted"]:
                 self.get_or_create_collection(collection_name).delete(ids=stale)
             self.mock_client.get_or_create_collection(collection_name).delete(stale)
+        self.invalidate(collection_name)
         return result
 
     def delete_documents(self, collection_name, ids):
@@ -196,11 +257,15 @@ class ChromaClient:
         if not self.use_mock:
             self.get_or_create_collection(collection_name).delete(ids=ids)
         self.mock_client.get_or_create_collection(collection_name).delete(ids)
+        self.invalidate(collection_name)
 
     def delete_collection(self, name):
         if not self.use_mock:
             self.client.delete_collection(name)
         self.mock_client._collections.pop(name, None)
+        with self._cache_lock:
+            self._collections.pop(name, None)
+        self.invalidate(name)
 
     def status(self):
         return {"storage_mode": "memory" if self.use_mock else "persistent",

@@ -1,6 +1,7 @@
 import math
 import re
 from collections import Counter
+from functools import lru_cache
 
 from agent.timing import stage
 
@@ -18,19 +19,28 @@ def tokenize(text: str) -> list[str]:
     return [term for term in re.findall(r"[a-z0-9]+(?:-[a-z0-9]+)*", text.lower()) if term not in STOP_WORDS]
 
 
+@lru_cache(maxsize=8192)
+def _term_frequencies(document: str) -> tuple[int, Counter]:
+    """Tokenise a document once; the corpus rarely changes between requests.
+    Callers must not mutate the returned Counter."""
+    terms = tokenize(document)
+    return len(terms), Counter(terms)
+
+
 def bm25_scores(query: str, documents: list[str]) -> list[float]:
-    tokens = [tokenize(document) for document in documents]
-    if not tokens:
+    if not documents:
         return []
-    frequencies = [Counter(terms) for terms in tokens]
-    average_length = sum(map(len, tokens)) / len(tokens) or 1
-    scores = [0.0] * len(tokens)
+    analysed = [_term_frequencies(document) for document in documents]
+    lengths = [length for length, _ in analysed]
+    frequencies = [frequency for _, frequency in analysed]
+    average_length = sum(lengths) / len(lengths) or 1
+    scores = [0.0] * len(documents)
     for term in set(tokenize(query)):
         containing = sum(term in frequency for frequency in frequencies)
-        inverse_frequency = math.log(1 + (len(tokens) - containing + 0.5) / (containing + 0.5))
+        inverse_frequency = math.log(1 + (len(documents) - containing + 0.5) / (containing + 0.5))
         for index, frequency in enumerate(frequencies):
             count = frequency[term]
-            normalization = 1.2 * (0.25 + 0.75 * len(tokens[index]) / average_length)
+            normalization = 1.2 * (0.25 + 0.75 * lengths[index] / average_length)
             scores[index] += inverse_frequency * count * 2.2 / (count + normalization)
     return scores
 
