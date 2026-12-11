@@ -1,0 +1,349 @@
+{
+  "generated_at": "2026-12-11T19:00:37+00:00",
+  "environment": {
+    "graph_mode": "mock graph (Neo4j unreachable)",
+    "vector_store": "persistent",
+    "flight_data": "mock provider",
+    "agent_mode": "deterministic",
+    "python": "3.14.10",
+    "machine": "Intel64 Family 6 Model 140 Stepping 1, GenuineIntel",
+    "rounds": 3
+  },
+  "cold_first_request": {
+    "total_ms": 93.9,
+    "stages": {
+      "retrieval.entities": {
+        "ms": 6.7,
+        "calls": 1
+      },
+      "retrieval.documents.corpus_load": {
+        "ms": 4.0,
+        "calls": 4
+      },
+      "retrieval.documents.vector_search": {
+        "ms": 32.8,
+        "calls": 4
+      },
+      "retrieval.documents.bm25": {
+        "ms": 6.3,
+        "calls": 1
+      },
+      "retrieval.documents": {
+        "ms": 44.1,
+        "calls": 1
+      }
+    }
+  },
+  "retrieval_new": {
+    "requests": 12,
+    "p50_ms": 26.1,
+    "p95_ms": 31.6,
+    "mean_ms": 26.6,
+    "stages": {
+      "retrieval.documents": {
+        "p50_ms": 25.2,
+        "p95_ms": 30.3,
+        "calls_per_request": 1.0
+      },
+      "retrieval.documents.bm25": {
+        "p50_ms": 0.8,
+        "p95_ms": 1.1,
+        "calls_per_request": 1.0
+      },
+      "retrieval.documents.corpus_load": {
+        "p50_ms": 0.1,
+        "p95_ms": 0.1,
+        "calls_per_request": 4.0
+      },
+      "retrieval.documents.vector_search": {
+        "p50_ms": 23.6,
+        "p95_ms": 28.5,
+        "calls_per_request": 4.0
+      },
+      "retrieval.entities": {
+        "p50_ms": 0.7,
+        "p95_ms": 0.8,
+        "calls_per_request": 1.0
+      },
+      "retrieval.graph.get_active_waivers": {
+        "p50_ms": 0.0,
+        "p95_ms": 0.1,
+        "calls_per_request": 0.5
+      },
+      "retrieval.graph.get_corporate_policy": {
+        "p50_ms": 0.0,
+        "p95_ms": 0.2,
+        "calls_per_request": 0.17
+      },
+      "retrieval.graph.get_route_info": {
+        "p50_ms": 0.0,
+        "p95_ms": 0.0,
+        "calls_per_request": 0.08
+      }
+    }
+  },
+  "retrieval_repeat": {
+    "requests": 24,
+    "p50_ms": 9.8,
+    "p95_ms": 11.8,
+    "mean_ms": 10.9,
+    "stages": {
+      "retrieval.documents": {
+        "p50_ms": 8.9,
+        "p95_ms": 11.0,
+        "calls_per_request": 1.0
+      },
+      "retrieval.documents.bm25": {
+        "p50_ms": 0.9,
+        "p95_ms": 1.1,
+        "calls_per_request": 1.0
+      },
+      "retrieval.documents.corpus_load": {
+        "p50_ms": 0.1,
+        "p95_ms": 0.1,
+        "calls_per_request": 4.0
+      },
+      "retrieval.documents.vector_search": {
+        "p50_ms": 7.4,
+        "p95_ms": 8.9,
+        "calls_per_request": 4.0
+      },
+      "retrieval.entities": {
+        "p50_ms": 0.6,
+        "p95_ms": 0.8,
+        "calls_per_request": 1.0
+      },
+      "retrieval.graph.get_active_waivers": {
+        "p50_ms": 0.0,
+        "p95_ms": 0.0,
+        "calls_per_request": 0.5
+      },
+      "retrieval.graph.get_corporate_policy": {
+        "p50_ms": 0.0,
+        "p95_ms": 0.0,
+        "calls_per_request": 0.17
+      },
+      "retrieval.graph.get_route_info": {
+        "p50_ms": 0.0,
+        "p95_ms": 0.0,
+        "calls_per_request": 0.08
+      }
+    }
+  },
+  "booking_cold_weather": {
+    "requests": 6,
+    "p50_ms": 759.3,
+    "p95_ms": 1239.1,
+    "mean_ms": 867.2,
+    "stages": {
+      "booking.compliance": {
+        "p50_ms": 0.1,
+        "p95_ms": 0.2,
+        "calls_per_request": 1.0
+      },
+      "booking.evaluate_options": {
+        "p50_ms": 0.3,
+        "p95_ms": 87.6,
+        "calls_per_request": 1.0
+      },
+      "booking.flight_search": {
+        "p50_ms": 0.0,
+        "p95_ms": 0.1,
+        "calls_per_request": 1.0
+      },
+      "booking.forecast": {
+        "p50_ms": 0.0,
+        "p95_ms": 0.0,
+        "calls_per_request": 1.0
+      },
+      "booking.policy_lookup": {
+        "p50_ms": 0.0,
+        "p95_ms": 0.0,
+        "calls_per_request": 1.0
+      },
+      "booking.summary.forecast": {
+        "p50_ms": 0.0,
+        "p95_ms": 0.0,
+        "calls_per_request": 1.0
+      },
+      "booking.summary.waivers": {
+        "p50_ms": 0.0,
+        "p95_ms": 0.0,
+        "calls_per_request": 1.0
+      },
+      "booking.trace.flight_search": {
+        "p50_ms": 0.2,
+        "p95_ms": 0.3,
+        "calls_per_request": 1.0
+      },
+      "booking.trace.waivers": {
+        "p50_ms": 0.0,
+        "p95_ms": 0.1,
+        "calls_per_request": 1.0
+      },
+      "booking.trace.weather": {
+        "p50_ms": 735.6,
+        "p95_ms": 1120.9,
+        "calls_per_request": 1.0
+      },
+      "booking.waivers": {
+        "p50_ms": 0.0,
+        "p95_ms": 0.0,
+        "calls_per_request": 1.0
+      },
+      "booking.weather": {
+        "p50_ms": 0.0,
+        "p95_ms": 0.0,
+        "calls_per_request": 1.0
+      },
+      "retrieval": {
+        "p50_ms": 22.8,
+        "p95_ms": 30.1,
+        "calls_per_request": 1.0
+      },
+      "retrieval.documents": {
+        "p50_ms": 22.1,
+        "p95_ms": 28.9,
+        "calls_per_request": 1.0
+      },
+      "retrieval.documents.bm25": {
+        "p50_ms": 0.6,
+        "p95_ms": 1.2,
+        "calls_per_request": 1.0
+      },
+      "retrieval.documents.corpus_load": {
+        "p50_ms": 0.1,
+        "p95_ms": 0.1,
+        "calls_per_request": 4.0
+      },
+      "retrieval.documents.vector_search": {
+        "p50_ms": 20.8,
+        "p95_ms": 26.8,
+        "calls_per_request": 4.0
+      },
+      "retrieval.entities": {
+        "p50_ms": 0.5,
+        "p95_ms": 0.9,
+        "calls_per_request": 1.0
+      },
+      "retrieval.graph.get_corporate_policy": {
+        "p50_ms": 0.0,
+        "p95_ms": 0.0,
+        "calls_per_request": 1.0
+      },
+      "retrieval.graph.get_route_info": {
+        "p50_ms": 0.0,
+        "p95_ms": 0.0,
+        "calls_per_request": 1.0
+      }
+    }
+  },
+  "booking_warm": {
+    "requests": 18,
+    "p50_ms": 11.1,
+    "p95_ms": 13.0,
+    "mean_ms": 11.2,
+    "stages": {
+      "booking.compliance": {
+        "p50_ms": 0.1,
+        "p95_ms": 0.1,
+        "calls_per_request": 1.0
+      },
+      "booking.evaluate_options": {
+        "p50_ms": 0.2,
+        "p95_ms": 0.3,
+        "calls_per_request": 1.0
+      },
+      "booking.flight_search": {
+        "p50_ms": 0.0,
+        "p95_ms": 0.0,
+        "calls_per_request": 1.0
+      },
+      "booking.forecast": {
+        "p50_ms": 0.0,
+        "p95_ms": 0.0,
+        "calls_per_request": 1.0
+      },
+      "booking.policy_lookup": {
+        "p50_ms": 0.0,
+        "p95_ms": 0.0,
+        "calls_per_request": 1.0
+      },
+      "booking.summary.forecast": {
+        "p50_ms": 0.0,
+        "p95_ms": 0.0,
+        "calls_per_request": 1.0
+      },
+      "booking.summary.waivers": {
+        "p50_ms": 0.0,
+        "p95_ms": 0.0,
+        "calls_per_request": 1.0
+      },
+      "booking.trace.flight_search": {
+        "p50_ms": 0.1,
+        "p95_ms": 0.1,
+        "calls_per_request": 1.0
+      },
+      "booking.trace.waivers": {
+        "p50_ms": 0.0,
+        "p95_ms": 0.1,
+        "calls_per_request": 1.0
+      },
+      "booking.trace.weather": {
+        "p50_ms": 0.0,
+        "p95_ms": 1.5,
+        "calls_per_request": 1.0
+      },
+      "booking.waivers": {
+        "p50_ms": 0.0,
+        "p95_ms": 0.0,
+        "calls_per_request": 1.0
+      },
+      "booking.weather": {
+        "p50_ms": 0.0,
+        "p95_ms": 0.0,
+        "calls_per_request": 1.0
+      },
+      "retrieval": {
+        "p50_ms": 10.2,
+        "p95_ms": 12.1,
+        "calls_per_request": 1.0
+      },
+      "retrieval.documents": {
+        "p50_ms": 9.3,
+        "p95_ms": 11.4,
+        "calls_per_request": 1.0
+      },
+      "retrieval.documents.bm25": {
+        "p50_ms": 0.6,
+        "p95_ms": 1.1,
+        "calls_per_request": 1.0
+      },
+      "retrieval.documents.corpus_load": {
+        "p50_ms": 0.0,
+        "p95_ms": 0.1,
+        "calls_per_request": 4.0
+      },
+      "retrieval.documents.vector_search": {
+        "p50_ms": 8.2,
+        "p95_ms": 9.6,
+        "calls_per_request": 4.0
+      },
+      "retrieval.entities": {
+        "p50_ms": 0.6,
+        "p95_ms": 0.9,
+        "calls_per_request": 1.0
+      },
+      "retrieval.graph.get_corporate_policy": {
+        "p50_ms": 0.0,
+        "p95_ms": 0.0,
+        "calls_per_request": 1.0
+      },
+      "retrieval.graph.get_route_info": {
+        "p50_ms": 0.0,
+        "p95_ms": 0.0,
+        "calls_per_request": 1.0
+      }
+    }
+  }
+}

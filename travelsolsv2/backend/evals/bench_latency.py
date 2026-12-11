@@ -64,28 +64,48 @@ def _summarise(samples: list[dict]) -> dict:
             "mean_ms": round(sum(totals) / len(totals), 1) if totals else 0.0, "stages": stages}
 
 
+WARMUP_QUESTION = "Give me an overview of the corporate travel policy."
+
+
+def _cold_weather_cache():
+    """Point the weather client at an empty cache so the next lookup goes to the network."""
+    import tempfile
+    import weather_client
+    weather_client._DETAIL_CACHE.clear()
+    weather_client.CACHE_DIR = Path(tempfile.mkdtemp(prefix="bench-weather-"))
+
+
 def run_benchmark(rounds: int = 3, question_count: int = 12) -> dict:
     from agent.graph_rag import retrieve_context
     from agent.booking_agent import run_booking_agent
     from graph.neo4j_client import get_driver
     from vector.chroma_client import ChromaClient
+    import weather_client
 
     questions, prompts = _questions(question_count), _booking_prompts()
 
-    # Cold: the first request in a fresh process pays model load, store open and driver connect.
-    started = time.perf_counter()
-    with request_timer() as timer:
-        retrieve_context(questions[0])
-    cold = {"total_ms": round((time.perf_counter() - started) * 1000, 1), "stages": timer.summary()["stages"]}
+    def timed_retrieval(question):
+        with request_timer() as timer:
+            retrieve_context(question)
+        return timer.summary()
 
-    retrieval_samples, booking_samples = [], []
-    for _ in range(rounds):
-        for question in questions:
-            with request_timer() as timer:
-                retrieve_context(question)
-            retrieval_samples.append(timer.summary())
-        for prompt in prompts:
-            booking_samples.append(run_booking_agent(prompt)["timings"])
+    # First request after startup (store open, driver connect); not one of the measured questions.
+    cold = timed_retrieval(WARMUP_QUESTION)
+
+    # New questions: each asked once, so nothing question-specific can be cached.
+    retrieval_new = [timed_retrieval(question) for question in questions]
+    # Repeated questions: the same questions asked again.
+    retrieval_repeat = [timed_retrieval(question) for _ in range(max(1, rounds - 1)) for question in questions]
+
+    # Booking with an empty weather cache: every request needs a fresh forecast (network).
+    original_cache_dir = weather_client.CACHE_DIR
+    booking_cold_weather = []
+    for prompt in prompts:
+        _cold_weather_cache()
+        booking_cold_weather.append(run_booking_agent(prompt)["timings"])
+    weather_client.CACHE_DIR = original_cache_dir
+    # Booking with a warm weather cache (forecast fetched within the 30-minute TTL).
+    booking_warm = [run_booking_agent(prompt)["timings"] for _ in range(rounds) for prompt in prompts]
 
     return {
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -95,8 +115,10 @@ def run_benchmark(rounds: int = 3, question_count: int = 12) -> dict:
                         "python": platform.python_version(), "machine": platform.processor() or platform.machine(),
                         "rounds": rounds},
         "cold_first_request": cold,
-        "retrieval": _summarise(retrieval_samples),
-        "booking": _summarise(booking_samples),
+        "retrieval_new": _summarise(retrieval_new),
+        "retrieval_repeat": _summarise(retrieval_repeat),
+        "booking_cold_weather": _summarise(booking_cold_weather),
+        "booking_warm": _summarise(booking_warm),
     }
 
 
@@ -112,18 +134,26 @@ def load(label: str) -> dict | None:
     return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
 
 
-def to_markdown(result: dict, top: int = 8) -> str:
+KINDS = {
+    "retrieval_new": "Policy question, first time asked",
+    "retrieval_repeat": "Policy question, asked again",
+    "booking_cold_weather": "Booking, weather not cached (network)",
+    "booking_warm": "Booking, weather cached (< 30 min)",
+}
+
+
+def to_markdown(result: dict, top: int = 6) -> str:
     env = result["environment"]
     lines = [f"Environment: {env['graph_mode']}, {env['vector_store']} Chroma, {env['flight_data']}, "
-             f"{env['agent_mode']} agent, {env['rounds']} rounds, generated {result['generated_at']}.", "",
+             f"{env['agent_mode']} agent, generated {result['generated_at']}.", "",
              f"First request after startup: **{result['cold_first_request']['total_ms']:.0f} ms**", "",
              "| Request type | Requests | p50 | p95 |", "|---|---|---|---|"]
-    for kind in ("retrieval", "booking"):
+    for kind, label in KINDS.items():
         data = result[kind]
-        lines.append(f"| {kind.title()} | {data['requests']} | {data['p50_ms']:.0f} ms | {data['p95_ms']:.0f} ms |")
-    for kind in ("retrieval", "booking"):
+        lines.append(f"| {label} | {data['requests']} | {data['p50_ms']:.0f} ms | {data['p95_ms']:.0f} ms |")
+    for kind in ("retrieval_new", "booking_cold_weather"):
         stages = sorted(result[kind]["stages"].items(), key=lambda item: -item[1]["p50_ms"])[:top]
-        lines += ["", f"Slowest {kind} stages (p50 per request; nested stages are included in their parents):", "",
+        lines += ["", f"Slowest stages, {KINDS[kind].lower()} (p50 per request; nested stages are included in their parents):", "",
                   "| Stage | p50 | p95 | Calls / request |", "|---|---|---|---|"]
         lines += [f"| `{name}` | {entry['p50_ms']:.1f} ms | {entry['p95_ms']:.1f} ms | {entry['calls_per_request']} |"
                   for name, entry in stages]
