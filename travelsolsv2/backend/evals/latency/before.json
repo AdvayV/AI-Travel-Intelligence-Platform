@@ -1,0 +1,197 @@
+{
+  "generated_at": "2026-12-11T18:50:48+00:00",
+  "environment": {
+    "graph_mode": "mock graph (Neo4j unreachable)",
+    "vector_store": "persistent",
+    "flight_data": "mock provider",
+    "agent_mode": "deterministic",
+    "python": "3.14.10",
+    "machine": "Intel64 Family 6 Model 140 Stepping 1, GenuineIntel",
+    "rounds": 3
+  },
+  "cold_first_request": {
+    "total_ms": 118.5,
+    "stages": {
+      "retrieval.entities": {
+        "ms": 3.9,
+        "calls": 1
+      },
+      "retrieval.graph.get_corporate_policy": {
+        "ms": 0.0,
+        "calls": 1
+      },
+      "retrieval.documents.corpus_load": {
+        "ms": 8.8,
+        "calls": 4
+      },
+      "retrieval.documents.vector_search": {
+        "ms": 67.1,
+        "calls": 4
+      },
+      "retrieval.documents.bm25": {
+        "ms": 5.6,
+        "calls": 1
+      },
+      "retrieval.documents": {
+        "ms": 82.2,
+        "calls": 1
+      }
+    }
+  },
+  "retrieval": {
+    "requests": 36,
+    "p50_ms": 77.1,
+    "p95_ms": 88.0,
+    "mean_ms": 76.7,
+    "stages": {
+      "retrieval.documents": {
+        "p50_ms": 76.6,
+        "p95_ms": 87.5,
+        "calls_per_request": 1.0
+      },
+      "retrieval.documents.bm25": {
+        "p50_ms": 4.0,
+        "p95_ms": 4.7,
+        "calls_per_request": 1.0
+      },
+      "retrieval.documents.corpus_load": {
+        "p50_ms": 8.3,
+        "p95_ms": 9.5,
+        "calls_per_request": 4.0
+      },
+      "retrieval.documents.vector_search": {
+        "p50_ms": 64.2,
+        "p95_ms": 72.9,
+        "calls_per_request": 4.0
+      },
+      "retrieval.entities": {
+        "p50_ms": 0.5,
+        "p95_ms": 0.7,
+        "calls_per_request": 1.0
+      },
+      "retrieval.graph.get_active_waivers": {
+        "p50_ms": 0.0,
+        "p95_ms": 0.0,
+        "calls_per_request": 0.5
+      },
+      "retrieval.graph.get_corporate_policy": {
+        "p50_ms": 0.0,
+        "p95_ms": 0.0,
+        "calls_per_request": 0.17
+      },
+      "retrieval.graph.get_route_info": {
+        "p50_ms": 0.0,
+        "p95_ms": 0.0,
+        "calls_per_request": 0.08
+      }
+    }
+  },
+  "booking": {
+    "requests": 18,
+    "p50_ms": 825.0,
+    "p95_ms": 1616.2,
+    "mean_ms": 1003.6,
+    "stages": {
+      "booking.compliance": {
+        "p50_ms": 0.1,
+        "p95_ms": 0.2,
+        "calls_per_request": 1.0
+      },
+      "booking.evaluate_options": {
+        "p50_ms": 0.2,
+        "p95_ms": 770.6,
+        "calls_per_request": 1.0
+      },
+      "booking.flight_search": {
+        "p50_ms": 0.0,
+        "p95_ms": 0.1,
+        "calls_per_request": 1.0
+      },
+      "booking.forecast": {
+        "p50_ms": 0.0,
+        "p95_ms": 0.0,
+        "calls_per_request": 1.0
+      },
+      "booking.policy_lookup": {
+        "p50_ms": 0.0,
+        "p95_ms": 0.0,
+        "calls_per_request": 1.0
+      },
+      "booking.summary.forecast": {
+        "p50_ms": 0.0,
+        "p95_ms": 0.0,
+        "calls_per_request": 1.0
+      },
+      "booking.summary.waivers": {
+        "p50_ms": 0.0,
+        "p95_ms": 0.0,
+        "calls_per_request": 1.0
+      },
+      "booking.trace.flight_search": {
+        "p50_ms": 0.1,
+        "p95_ms": 0.4,
+        "calls_per_request": 1.0
+      },
+      "booking.trace.waivers": {
+        "p50_ms": 0.0,
+        "p95_ms": 0.1,
+        "calls_per_request": 1.0
+      },
+      "booking.trace.weather": {
+        "p50_ms": 731.9,
+        "p95_ms": 770.9,
+        "calls_per_request": 1.0
+      },
+      "booking.waivers": {
+        "p50_ms": 0.0,
+        "p95_ms": 0.0,
+        "calls_per_request": 1.0
+      },
+      "booking.weather": {
+        "p50_ms": 0.0,
+        "p95_ms": 770.1,
+        "calls_per_request": 1.0
+      },
+      "retrieval": {
+        "p50_ms": 84.4,
+        "p95_ms": 110.3,
+        "calls_per_request": 1.0
+      },
+      "retrieval.documents": {
+        "p50_ms": 83.8,
+        "p95_ms": 109.7,
+        "calls_per_request": 1.0
+      },
+      "retrieval.documents.bm25": {
+        "p50_ms": 3.8,
+        "p95_ms": 4.6,
+        "calls_per_request": 1.0
+      },
+      "retrieval.documents.corpus_load": {
+        "p50_ms": 8.8,
+        "p95_ms": 10.5,
+        "calls_per_request": 4.0
+      },
+      "retrieval.documents.vector_search": {
+        "p50_ms": 70.3,
+        "p95_ms": 94.4,
+        "calls_per_request": 4.0
+      },
+      "retrieval.entities": {
+        "p50_ms": 0.5,
+        "p95_ms": 1.1,
+        "calls_per_request": 1.0
+      },
+      "retrieval.graph.get_corporate_policy": {
+        "p50_ms": 0.0,
+        "p95_ms": 0.0,
+        "calls_per_request": 1.0
+      },
+      "retrieval.graph.get_route_info": {
+        "p50_ms": 0.0,
+        "p95_ms": 0.0,
+        "calls_per_request": 1.0
+      }
+    }
+  }
+}

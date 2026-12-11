@@ -2,6 +2,8 @@ import math
 import re
 from collections import Counter
 
+from agent.timing import stage
+
 
 COLLECTION_LABELS = {
     "fare_rules": "FARE RULE",
@@ -50,8 +52,16 @@ def expanded_query(query: str, entities: dict) -> str:
     return " ".join([query.strip(), *dict.fromkeys(identifiers)]).strip()
 
 
+RETRIEVAL_MODES = ("hybrid", "dense", "bm25")
+
+
 def retrieve_documents(query: str, client, entities: dict | None = None,
-                       collections=None, limit: int = 6, max_chars: int = 6500) -> tuple[list[dict], dict]:
+                       collections=None, limit: int = 6, max_chars: int = 6500,
+                       mode: str = "hybrid") -> tuple[list[dict], dict]:
+    """Rank document evidence. ``mode`` exists for evaluation: "dense" and "bm25"
+    rank with a single method so the hybrid fusion can be compared against each."""
+    if mode not in RETRIEVAL_MODES:
+        raise ValueError(f"Unknown retrieval mode {mode!r}; expected one of {RETRIEVAL_MODES}.")
     search_query = expanded_query(query, entities or {})
     entities = entities or {}
     corpus = {}
@@ -60,7 +70,8 @@ def retrieve_documents(query: str, client, entities: dict | None = None,
     semantic_collections = []
     for collection in collections or COLLECTION_LABELS:
         try:
-            documents = client.get_documents(collection)
+            with stage("retrieval.documents.corpus_load"):
+                documents = client.get_documents(collection)
         except Exception:
             warnings.append(f"Cannot read collection {collection}.")
             continue
@@ -77,7 +88,8 @@ def retrieve_documents(query: str, client, entities: dict | None = None,
         if not documents:
             continue
         try:
-            results = client.query(collection, search_query, n_results=min(8, len(documents)))
+            with stage("retrieval.documents.vector_search"):
+                results = client.query(collection, search_query, n_results=min(8, len(documents)))
             for item in results:
                 distance = item.get("distance")
                 similarity = item.get("similarity")
@@ -92,15 +104,18 @@ def retrieve_documents(query: str, client, entities: dict | None = None,
             warnings.append(f"Semantic search failed for {collection}; using BM25.")
 
     keys = list(corpus)
-    scores = bm25_scores(search_query, [
-        corpus[key]["document"] + " " + str(corpus[key].get("metadata", {})) for key in keys
-    ])
+    with stage("retrieval.documents.bm25"):
+        scores = bm25_scores(search_query, [
+            corpus[key]["document"] + " " + str(corpus[key].get("metadata", {})) for key in keys
+        ])
     lexical_scores = dict(zip(keys, scores))
     lexical = sorted((key for key in keys if lexical_scores[key] > 0),
                      key=lambda key: (-lexical_scores[key], key))[:16]
     dense = sorted((key for key in dense_candidates if key in corpus),
                    key=lambda key: (-dense_candidates[key]["similarity"], key))[:16]
-    fused = fuse_rankings({"bm25": lexical, "semantic": dense})
+    rankings = {"hybrid": {"bm25": lexical, "semantic": dense},
+                "dense": {"semantic": dense}, "bm25": {"bm25": lexical}}[mode]
+    fused = fuse_rankings(rankings)
     ordered = sorted(fused, key=lambda key: (-fused[key]["score"], -lexical_scores[key], key))
     chunks = []
     fingerprints = {}
@@ -130,7 +145,7 @@ def retrieve_documents(query: str, client, entities: dict | None = None,
     if not chunks:
         warnings.append("No relevant document evidence found within the relevance gate.")
     return chunks, {
-        "strategy": "graph + semantic + BM25 (reciprocal rank fusion)",
+        "strategy": "graph + semantic + BM25 (reciprocal rank fusion)", "mode": mode,
         "search_query": search_query,
         "document_mode": "hybrid" if semantic_collections else "lexical_only",
         "semantic_collections": semantic_collections, "corpus_size": len(corpus),

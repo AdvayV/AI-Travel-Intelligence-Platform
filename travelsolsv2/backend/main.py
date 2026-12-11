@@ -149,7 +149,11 @@ def api_retrieve_context(body: AgentRequest):
     if not body.query.strip():
         raise HTTPException(status_code=400, detail="Query string cannot be empty")
     from agent.graph_rag import retrieve_context
-    return retrieve_context(body.query, body.passenger_id)
+    from agent.timing import request_timer
+    with request_timer() as timer:
+        result = retrieve_context(body.query, body.passenger_id)
+    result["timings"] = timer.summary()
+    return result
 
 
 # ---------------------------------------------------------------------------

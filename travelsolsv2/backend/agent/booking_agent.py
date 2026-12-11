@@ -8,6 +8,7 @@ from agent.graph_rag import retrieve_context
 from agent.policy_resolver import resolve_booking_policy
 from agent.query_parser import parse_prompt_date
 from agent.tools import ALL_TOOLS
+from agent.timing import request_timer, stage
 
 load_dotenv()
 enable_system_trust_store()
@@ -82,7 +83,8 @@ def evaluate_flight_options(
     from agent.policy_audit import evaluate_policy_checks
 
     try:
-        flights = search_flights_api(origin, dest, travel_date, cabin_class)
+        with stage("booking.flight_search"):
+            flights = search_flights_api(origin, dest, travel_date, cabin_class)
     except Exception as error:
         logger.error("Flight search failed in evaluation: %s", error)
         flights = []
@@ -94,8 +96,9 @@ def evaluate_flight_options(
 
     surge_info = None
     try:
-        base_forecast = get_single_forecast(origin.upper(), dest.upper())
-        forecast = recompute_forecast_for_day(base_forecast, day_offset) if base_forecast else None
+        with stage("booking.forecast"):
+            base_forecast = get_single_forecast(origin.upper(), dest.upper())
+            forecast = recompute_forecast_for_day(base_forecast, day_offset) if base_forecast else None
         if forecast and forecast.get("surge_multiplier", 1.0) > 0:
             surge_info = {"multiplier": forecast["surge_multiplier"], "score": forecast["score"],
                           "tier": forecast["tier"], "trend": forecast["trend"]}
@@ -105,7 +108,8 @@ def evaluate_flight_options(
     weather_summary = "Weather information unavailable"
     is_high_weather_risk = False
     try:
-        weather = get_weather_detail(dest.upper())
+        with stage("booking.weather"):
+            weather = get_weather_detail(dest.upper())
         if 0 <= day_offset < len(weather.get("days", [])):
             day_weather = weather["days"][day_offset]
             weather_summary = f"{day_weather['temp_max_c']}°C, {day_weather['condition']} {day_weather['emoji']}"
@@ -120,7 +124,8 @@ def evaluate_flight_options(
     strict = get_driver() is not None
     policy_source = "Neo4j corporate policy" if strict else "Demo policy fallback"
     try:
-        policy = get_corporate_policy(policy_id, strict=strict) or {}
+        with stage("booking.policy_lookup"):
+            policy = get_corporate_policy(policy_id, strict=strict) or {}
     except Exception as error:
         logger.error("Policy lookup failed: %s", error)
         policy = {}
@@ -131,7 +136,8 @@ def evaluate_flight_options(
 
     def route_waivers(route_origin):
         try:
-            return get_active_waivers(route_origin, dest, travel_date, strict=strict), None
+            with stage("booking.waivers"):
+                return get_active_waivers(route_origin, dest, travel_date, strict=strict), None
         except Exception as error:
             logger.error("Waiver lookup failed for %s: %s", route_origin, error)
             return [], "Waiver lookup failed; no waiver exception was assumed."
@@ -185,10 +191,12 @@ def evaluate_flight_options(
                 "cabin_reason": decision.get("cabin_reason"), "policy_context": context}
 
     waivers, waiver_error = route_waivers(origin)
-    evaluated = [evaluate_offer(flight, waivers, waiver_error) for flight in flights]
+    with stage("booking.compliance"):
+        evaluated = [evaluate_offer(flight, waivers, waiver_error) for flight in flights]
     if is_high_weather_risk and origin.upper() == "BOM":
         try:
-            alternatives = search_flights_api("BLR", dest, travel_date, cabin_class)
+            with stage("booking.alternatives"):
+                alternatives = search_flights_api("BLR", dest, travel_date, cabin_class)
             alternate_waivers, alternate_error = route_waivers("BLR")
             evaluated.extend(evaluate_offer(flight, alternate_waivers, alternate_error, True) for flight in alternatives[:2])
         except Exception as error:
@@ -214,8 +222,16 @@ def evidence_summary(context: dict, max_documents: int = 3) -> str:
 
 
 def run_booking_agent(query: str, passenger_name: str = None) -> dict:
+    with request_timer() as timer:
+        result = _run_booking_agent(query, passenger_name)
+    result["timings"] = timer.summary()
+    return result
+
+
+def _run_booking_agent(query: str, passenger_name: str = None) -> dict:
     # 1. Retrieve GraphRAG context
-    context = retrieve_context(query, passenger_name)
+    with stage("retrieval"):
+        context = retrieve_context(query, passenger_name)
     if context.get("request_kind") == "information":
         return {"answer": "**Retrieved evidence**\n\n" + evidence_summary(context),
                 "steps": [{"tool_name": "hybrid_retrieval", "tool_input": query,
@@ -261,7 +277,8 @@ def run_booking_agent(query: str, passenger_name: str = None) -> dict:
         prompt_input = context["combined_context"] + f"\n\nUSER REQUEST:\n{query}\nEntities: {entities}"
         
         logger.info("Invoking LangChain ReAct agent...")
-        res = agent_executor.invoke({"input": prompt_input})
+        with stage("llm.react_agent"):
+            res = agent_executor.invoke({"input": prompt_input})
         
         final_answer = res.get("output", "")
         intermediate_steps = res.get("intermediate_steps", [])
@@ -349,7 +366,8 @@ def run_mock_agent(query: str, context: dict, passenger_name: str = None) -> dic
     from agent.tools import check_active_waivers_tool, get_weather_risk_tool, search_flights_tool
     
     waiver_input = f"{origin}, {dest}, {date_str}"
-    waiver_out = check_active_waivers_tool(waiver_input)
+    with stage("booking.trace.waivers"):
+        waiver_out = check_active_waivers_tool(waiver_input)
     steps.append({
         "tool_name": "check_active_waivers",
         "tool_input": waiver_input,
@@ -357,7 +375,8 @@ def run_mock_agent(query: str, context: dict, passenger_name: str = None) -> dic
     })
     
     # Step 2: get_weather_risk
-    weather_out = get_weather_risk_tool(dest)
+    with stage("booking.trace.weather"):
+        weather_out = get_weather_risk_tool(dest)
     steps.append({
         "tool_name": "get_weather_risk",
         "tool_input": dest,
@@ -366,7 +385,8 @@ def run_mock_agent(query: str, context: dict, passenger_name: str = None) -> dic
     
     # Step 3: search_flights
     flight_in = f"{origin}, {dest}, {date_str}, {cabin_class}"
-    flight_out = search_flights_tool(flight_in)
+    with stage("booking.trace.flight_search"):
+        flight_out = search_flights_tool(flight_in)
     steps.append({
         "tool_name": "search_flights",
         "tool_input": flight_in,
@@ -374,15 +394,16 @@ def run_mock_agent(query: str, context: dict, passenger_name: str = None) -> dic
     })
     
     # Get evaluated flight options
-    flight_options = evaluate_flight_options(
-        origin,
-        dest,
-        date_str,
-        cabin_class,
-        policy_id,
-        band,
-        policy_decision,
-    )
+    with stage("booking.evaluate_options"):
+        flight_options = evaluate_flight_options(
+            origin,
+            dest,
+            date_str,
+            cabin_class,
+            policy_id,
+            band,
+            policy_decision,
+        )
     
     # Step 4: check_policy_compliance
     if flight_options:
@@ -402,7 +423,8 @@ def run_mock_agent(query: str, context: dict, passenger_name: str = None) -> dic
     compliant = any(f["compliant"] for f in flight_options) if flight_options else False
     
     from graph.neo4j_client import get_active_waivers
-    active_w = get_active_waivers(origin, dest, date_str)
+    with stage("booking.summary.waivers"):
+        active_w = get_active_waivers(origin, dest, date_str)
     w_details = ""
     if active_w:
         w_details = f" Note that active fee waiver(s) {', '.join([w['id'] for w in active_w])} are in effect for {origin} departures."
@@ -411,7 +433,8 @@ def run_mock_agent(query: str, context: dict, passenger_name: str = None) -> dic
     from scheduler import get_single_forecast
     surge_summary = ""
     try:
-        fc = get_single_forecast(origin.upper(), dest.upper())
+        with stage("booking.summary.forecast"):
+            fc = get_single_forecast(origin.upper(), dest.upper())
         if fc and fc.get("surge_multiplier", 1.0) > 1.0:
             surge_summary = (
                 f"\n\n**Illustrative Demand Outlook**: Simulated rank-index outlook on the {origin}→{dest} route "

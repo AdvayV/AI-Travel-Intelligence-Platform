@@ -4,6 +4,7 @@ from tls_config import enable_system_trust_store
 from graph.neo4j_client import run_query, get_driver, get_route_info, get_active_waivers, get_corporate_policy
 from vector.chroma_client import ChromaClient
 from agent.policy_resolver import extract_employee_grade
+from agent.timing import stage
 
 logger = logging.getLogger(__name__)
 enable_system_trust_store()
@@ -328,13 +329,14 @@ def retrieve_context(query: str, passenger_name: str = None) -> dict:
     from agent.query_parser import parse_prompt_date
     from agent.policy_resolver import resolve_booking_policy
 
-    entities = detect_entities(query)
-    if passenger_name and passenger_name.strip():
-        entities["passengers"] = [passenger_name.strip()]
-    information_query = is_information_query(query, entities)
-    if not information_query and not entities["passengers"]:
-        entities["passengers"] = ["Aryan Mehta"]
-    decision = resolve_booking_policy(query, entities, entities["passengers"][0] if entities["passengers"] else None)
+    with stage("retrieval.entities"):
+        entities = detect_entities(query)
+        if passenger_name and passenger_name.strip():
+            entities["passengers"] = [passenger_name.strip()]
+        information_query = is_information_query(query, entities)
+        if not information_query and not entities["passengers"]:
+            entities["passengers"] = ["Aryan Mehta"]
+        decision = resolve_booking_policy(query, entities, entities["passengers"][0] if entities["passengers"] else None)
     if entities.get("employee_grade") is not None or entities["passengers"]:
         entities["policies"] = [decision["policy_id"]]
     graph_mode = "mock" if get_driver() is None else "live"
@@ -348,9 +350,10 @@ def retrieve_context(query: str, passenger_name: str = None) -> dict:
                          "id": identifier, "source": source or ("Neo4j" if graph_mode == "live" else "mock_graph"),
                          "metadata": metadata or {}})
 
-    def lookup(operation, *args, **kwargs):
+    def lookup(operation, *args, label=None, **kwargs):
         try:
-            return operation(*args, **kwargs)
+            with stage(f"retrieval.graph.{label or getattr(operation, '__name__', 'query')}"):
+                return operation(*args, **kwargs)
         except Exception:
             warnings.append(f"Live graph lookup failed: {getattr(operation, '__name__', 'query')}. No mock facts substituted.")
             return None
@@ -361,7 +364,7 @@ def retrieve_context(query: str, passenger_name: str = None) -> dict:
             rows = lookup(run_query,
                           "MATCH (p:Passenger {name: $name})-[:HAS_POLICY]->(pol:CorporatePolicy) "
                           "RETURN p.tier AS tier, pol.id AS policy_id",
-                          {"name": name}, strict=True) or []
+                          {"name": name}, strict=True, label="passenger") or []
             if rows:
                 add_fact(f"Saved passenger {name}: tier {rows[0]['tier']}, policy {rows[0]['policy_id']}.",
                          "passenger", name)
@@ -417,7 +420,7 @@ def retrieve_context(query: str, passenger_name: str = None) -> dict:
     for identifier in entities["waivers"]:
         if strict:
             rows = lookup(run_query, "MATCH (w:Waiver {id: $id}) RETURN w",
-                          {"id": identifier}, strict=True) or []
+                          {"id": identifier}, strict=True, label="waiver_record") or []
             if rows:
                 waiver = rows[0]["w"]
                 add_fact(f"Waiver record {identifier}: {waiver.get('description')}; "
@@ -428,20 +431,21 @@ def retrieve_context(query: str, passenger_name: str = None) -> dict:
     for code in entities["airlines"]:
         if strict:
             rows = lookup(run_query, "MATCH (a:Airline {code: $code}) RETURN a.name AS name, a.alliance AS alliance",
-                          {"code": code}, strict=True) or []
+                          {"code": code}, strict=True, label="airline") or []
             if rows:
                 add_fact(f"Airline {code}: {rows[0]['name']}; alliance {rows[0]['alliance']}.", "airline", code)
     for code in entities["fare_classes"]:
         if strict:
             rows = lookup(run_query, "MATCH (f:FareClass {code: $code}) RETURN f.name AS name, "
-                          "f.change_fee_inr AS fee, f.refund_pct AS refund", {"code": code}, strict=True) or []
+                          "f.change_fee_inr AS fee, f.refund_pct AS refund", {"code": code}, strict=True, label="fare_class") or []
             if rows:
                 add_fact(f"Demo Fare Class {code} ({rows[0]['name']}): change fee INR {rows[0]['fee']}; "
                          f"refund {rows[0]['refund']}% of base fare. Verify actual airline fare conditions.",
                          "fare_class", code)
 
-    chroma = ChromaClient()
-    chunks, diagnostics = retrieve_documents(query, chroma, entities)
+    with stage("retrieval.documents"):
+        chroma = ChromaClient()
+        chunks, diagnostics = retrieve_documents(query, chroma, entities)
     if strict:
         rule_ids = []
         for chunk in chunks:
@@ -453,7 +457,7 @@ def retrieve_context(query: str, passenger_name: str = None) -> dict:
                           "MATCH (d:PolicyDocument)-[:CONTAINS_RULE]->(r:PolicyRule) "
                           "WHERE r.id IN $ids RETURN r.id AS id, d.name AS document, r.page AS page, "
                           "r.snippet AS snippet ORDER BY r.chunk_index LIMIT 6",
-                          {"ids": rule_ids}, strict=True) or []
+                          {"ids": rule_ids}, strict=True, label="pdf_rules") or []
             for row in rows:
                 add_fact(f"Policy document {row['document']}, page {row['page']}: {row['snippet'][:500]}",
                          "document_rule", row["id"], metadata={"document": row["document"], "page": row["page"]})
