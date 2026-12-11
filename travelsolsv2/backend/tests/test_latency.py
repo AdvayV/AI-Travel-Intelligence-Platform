@@ -161,6 +161,28 @@ class ParallelRetrievalTests(unittest.TestCase):
         self.assertTrue(first["semantic_chunks"])
 
 
+class BookingToolTests(unittest.TestCase):
+    def test_trace_tools_overlap_and_keep_step_order(self):
+        from agent import booking_agent
+
+        def slow(output):
+            return lambda argument: (time.sleep(0.1), output)[1]
+
+        context = {"entities": {"airports": ["BOM", "DXB"], "passengers": ["Aryan Mehta"], "employee_grade": 5},
+                   "graph_sources": [], "semantic_chunks": [], "retrieval": {"warnings": []}}
+        started = time.perf_counter()
+        with patch.object(tools, "check_active_waivers_tool", side_effect=slow("waivers")), \
+             patch.object(tools, "get_weather_risk_tool", side_effect=slow("weather")), \
+             patch.object(tools, "search_flights_tool", side_effect=slow("flights")), \
+             patch.object(booking_agent, "evaluate_flight_options", return_value=[]), \
+             patch("graph.neo4j_client.get_active_waivers", return_value=[]), \
+             patch("scheduler.get_single_forecast", return_value=None):
+            result = booking_agent.run_mock_agent("Book BOM to DXB for grade 5", context)
+        elapsed = time.perf_counter() - started
+        self.assertEqual([step["tool_output"] for step in result["steps"][:3]], ["waivers", "weather", "flights"])
+        self.assertLess(elapsed, 0.25)  # three 0.1 s tools run together, not one after another
+
+
 class TimingTests(unittest.TestCase):
     def test_stage_times_follow_work_into_worker_threads(self):
         from concurrent.futures import ThreadPoolExecutor

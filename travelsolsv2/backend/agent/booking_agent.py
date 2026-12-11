@@ -8,7 +8,9 @@ from agent.graph_rag import retrieve_context
 from agent.policy_resolver import resolve_booking_policy
 from agent.query_parser import parse_prompt_date
 from agent.tools import ALL_TOOLS
-from agent.timing import request_timer, stage
+from concurrent.futures import ThreadPoolExecutor
+
+from agent.timing import request_timer, stage, submit
 
 load_dotenv()
 enable_system_trust_store()
@@ -17,6 +19,8 @@ HUGGINGFACE_API_KEY = os.getenv("HUGGINGFACE_API_KEY")
 AGENT_MODE = os.getenv("AGENT_MODE", "deterministic").strip().lower()
 
 logger = logging.getLogger(__name__)
+
+_TOOL_POOL = ThreadPoolExecutor(max_workers=8, thread_name_prefix="booking-tools")
 
 # Try to import LangChain libraries, set flags to fall back to mock if not installed
 try:
@@ -362,36 +366,27 @@ def run_mock_agent(query: str, context: dict, passenger_name: str = None) -> dic
     
     steps = []
     
-    # Step 1: check_active_waivers
     from agent.tools import check_active_waivers_tool, get_weather_risk_tool, search_flights_tool
-    
+
     waiver_input = f"{origin}, {dest}, {date_str}"
-    with stage("booking.trace.waivers"):
-        waiver_out = check_active_waivers_tool(waiver_input)
-    steps.append({
-        "tool_name": "check_active_waivers",
-        "tool_input": waiver_input,
-        "tool_output": waiver_out
-    })
-    
-    # Step 2: get_weather_risk
-    with stage("booking.trace.weather"):
-        weather_out = get_weather_risk_tool(dest)
-    steps.append({
-        "tool_name": "get_weather_risk",
-        "tool_input": dest,
-        "tool_output": weather_out
-    })
-    
-    # Step 3: search_flights
     flight_in = f"{origin}, {dest}, {date_str}, {cabin_class}"
-    with stage("booking.trace.flight_search"):
-        flight_out = search_flights_tool(flight_in)
-    steps.append({
-        "tool_name": "search_flights",
-        "tool_input": flight_in,
-        "tool_output": flight_out
-    })
+
+    def run_tool(stage_name, tool, argument):
+        def call():
+            with stage(stage_name):
+                return tool(argument)
+        return submit(_TOOL_POOL, call)
+
+    # The three tools are independent (graph waivers, weather API, fare search), so they run
+    # together; the trace keeps the original step order.
+    pending = [
+        ("check_active_waivers", waiver_input, run_tool("booking.trace.waivers", check_active_waivers_tool, waiver_input)),
+        ("get_weather_risk", dest, run_tool("booking.trace.weather", get_weather_risk_tool, dest)),
+        ("search_flights", flight_in, run_tool("booking.trace.flight_search", search_flights_tool, flight_in)),
+    ]
+    with stage("booking.trace"):
+        for tool_name, tool_input, future in pending:
+            steps.append({"tool_name": tool_name, "tool_input": tool_input, "tool_output": future.result()})
     
     # Get evaluated flight options
     with stage("booking.evaluate_options"):
