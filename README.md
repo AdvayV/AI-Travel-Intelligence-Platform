@@ -14,6 +14,27 @@ Confirming an itinerary saves a demo reference. It never reserves a seat or issu
 ticket. The default v2 policy agent is deterministic. Optional hosted inference may
 require an account, API credentials and paid usage under the provider's terms.
 
+## Results
+
+Measured by evals in [travelsolsv2/backend/evals](travelsolsv2/backend/evals); full tables in
+[RESULTS.md](travelsolsv2/backend/evals/RESULTS.md), regenerated with
+`python -m evals.run_all`. Design tradeoffs are explained in
+[docs/TRADEOFFS.md](docs/TRADEOFFS.md).
+
+| What | Result |
+| --- | --- |
+| Policy decisions (46 hand-labelled bookings) | Engine 44/46 correct (95.7%) vs 22/46 (47.8%) for a naive grade-tier + single-cap check; 1 vs 16 unsafe passes |
+| Retrieval (36 hand-labelled questions, Hit@3) | Hybrid 92% (100% on exact-term questions), dense only 94%, BM25 only 81% |
+| Policy question latency (p50) | 78 ms → 25 ms first time, 90 ms → 9 ms repeated |
+| Booking latency (p50) | 1,631 ms → 787 ms with an empty weather cache; 846 ms → 10 ms with a warm one |
+
+Latency was measured on a laptop with mock fares and a mock graph, using the same benchmark
+before and after. Limits: small hand-labelled eval sets, simulated demand history, no
+ticketing.
+
+v1 was the first iteration (route-demand forecasting). v2 changed the focus to a policy
+decision a traveller and travel desk can trust and audit.
+
 ## Quick start
 
 On Windows, run [start_v2.bat](start_v2.bat) from the repository root and open
@@ -186,6 +207,8 @@ New instances receive demo seeds and PDF rules, not deleted booking history.
 
 From travelsolsv2/backend:
 ~~~powershell
+.\venv\Scripts\python.exe -m evals.run_all
+.\venv\Scripts\python.exe -m evals.bench_latency --label after
 .\venv\Scripts\python.exe -m unittest discover -s tests -v
 .\venv\Scripts\python.exe tests\smoke_live.py
 .\venv\Scripts\python.exe tests\smoke_retrieval_live.py

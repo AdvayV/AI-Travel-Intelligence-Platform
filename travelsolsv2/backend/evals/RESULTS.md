@@ -1,10 +1,50 @@
 # Evaluation results
 
-Generated 2026-12-11T19:10:36+00:00 by `python -m evals.run_all` (from `travelsolsv2/backend`). Do not edit by hand.
+Generated 2026-12-11T19:19:40+00:00 by `python -m evals.run_all` (from `travelsolsv2/backend`). Do not edit by hand.
 
-## Policy decisions
+## Policy decisions: engine vs naive baseline
 
-Not generated yet: `evals/eval_policy.py` is missing.
+46 hand-labelled booking scenarios (19 compliant, 14 approval required, 13 non-compliant), evaluated offline against the seed policies CP-001 to CP-003 with a fixed date (2026-06-22). Labels come from the written rules (README, `corporate_policies_reference.txt`, seed policy values), not from engine output; the rules and cases are in `evals/policy_cases.json`.
+
+| System | Final decision correct | Decision errors | Check statuses correct | Unsafe passes | Missed violations | False blocks |
+|---|---|---|---|---|---|---|
+| Deterministic engine (`resolve_booking_policy` + `evaluate_policy_checks`) | 44/46 (95.7%) | 2 | 402/405 (99.3%) | 1 | 0 | 0 |
+| Naive baseline (grade tier + one fare cap) | 22/46 (47.8%) | 24 | 356/405 (87.9%) | 16 | 6 | 8 |
+
+Unsafe pass = the system says Compliant (book with no approval) when the label needs approval or is a violation. Missed violation = the label is Non-compliant but the system did not block it. False block = the system says Non-compliant when the label does not.
+
+Naive baseline (written for this comparison, not an earlier version of the app): the cabin is allowed by grade tier alone (Economy below Grade 6, Business from Grade 6, First at Grade 9) and every fare is checked against one global INR 150,000 cap. It ignores the long-haul route rule, travel dates and lead time, fare codes, waivers and discounts, preferred airlines, approval thresholds and whether the policy record exists, so it only ever answers Compliant or Non-compliant. It stands in for a quick keyword/regex or single-prompt LLM check.
+
+### Per-check accuracy
+
+| Check | Labelled cases | Engine | Naive baseline |
+|---|---|---|---|
+| Grade to policy mapping | 46 | 46/46 (100.0%) | 46/46 (100.0%) |
+| Policy lookup | 46 | 46/46 (100.0%) | 45/46 (97.8%) |
+| Cabin | 45 | 44/45 (97.8%) | 40/45 (88.9%) |
+| Fare code | 45 | 45/45 (100.0%) | 40/45 (88.9%) |
+| Fare cap | 45 | 45/45 (100.0%) | 35/45 (77.8%) |
+| Travel date | 46 | 46/46 (100.0%) | 43/46 (93.5%) |
+| Lead time (advance purchase) | 42 | 40/42 (95.2%) | 32/42 (76.2%) |
+| Preferred airline | 45 | 45/45 (100.0%) | 41/45 (91.1%) |
+| Approval threshold | 45 | 45/45 (100.0%) | 34/45 (75.6%) |
+
+### Where the engine disagrees with the labels
+
+| Case | Field | Label | Engine | Written rule behind the label |
+|---|---|---|---|---|
+| P32 `grade7_london_short_notice_no_written_exception` | Final decision | Approval required | Compliant | R7: CP-002 says 'Must book at least 3 days in advance'. No written source gives LHR/JFK an exception, so 1 day needs VP approval. |
+| P32 `grade7_london_short_notice_no_written_exception` | Lead time (advance purchase) | approval | waiver | R7: CP-002 says 'Must book at least 3 days in advance'. No written source gives LHR/JFK an exception, so 1 day needs VP approval. |
+| P33 `cp002_weather_waiver_short_notice` | Final decision | Compliant | Approval required | R7: CP-004 gives every traveller departing BOM a 2-day lead time while WX-2026-INDIA is active; 2 >= 2. |
+| P33 `cp002_weather_waiver_short_notice` | Lead time (advance purchase) | waiver | approval | R7: CP-004 gives every traveller departing BOM a 2-day lead time while WX-2026-INDIA is active; 2 >= 2. |
+| P46 `word_first_is_not_a_cabin_request` | Cabin | pass | adjusted | R2: 'my first trip' asks for no cabin, so nothing was adjusted. |
+
+### Method
+
+- Each case runs through `resolve_booking_policy` (prompt text, or `grade N` text built from the case) and `evaluate_policy_checks` with the seed policy dict, the case's eligible waivers and a fixed `today`. No Neo4j, Chroma or network calls.
+- Eligible waivers per case are validated against the seed waiver dates, origins and routes before the run.
+- `evaluate_policy_checks` expects the fare after any corporate discount, so the harness applies `booking_agent`'s pre-audit step first: the seed CORP-AI-ANNUAL percentage off non-live Air India fares. That step is mirrored, not imported; `tests/test_policy_audit.py` covers the real one.
+- Only checks whose outcome the written rules determine are labelled (for example, lead time is not labelled for an invalid date).
 
 ## Retrieval quality: dense vs BM25 vs hybrid
 
