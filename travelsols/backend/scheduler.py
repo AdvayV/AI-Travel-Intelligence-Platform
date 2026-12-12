@@ -7,7 +7,7 @@ from apscheduler.schedulers.background import BackgroundScheduler
 from gds_client import get_top_destinations
 from weather_client import get_weather_detail
 from trends_client import get_trend_scores, get_trend_metadata
-from chronos_engine import forecast_batch
+from forecast_engine import forecast_batch
 from scoring import compute_surge_pricing_v2, rank_routes, get_base_price
 
 logger = logging.getLogger(__name__)

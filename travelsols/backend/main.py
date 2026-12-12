@@ -9,7 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 import scheduler
-import chronos_engine
+import forecast_engine
 import trends_client
 import travel_advisor
 from weather_client import get_weather_detail
@@ -40,7 +40,7 @@ def health_check():
                         'provider': 'Open-Meteo', 'live_routes': live_weather, 'total_routes': len(routes)},
             'trends': {**trends_client.STATUS, 'status': 'live' if routes and live_trends == len(routes) else 'partial' if live_trends else 'fallback' if routes else 'not_checked',
                        'live_routes': live_trends, 'total_routes': len(routes)},
-            'chronos': dict(chronos_engine.STATUS),
+            'forecast_model': dict(forecast_engine.STATUS),
             'advisor': dict(travel_advisor.STATUS),
             'gds': {'status': 'simulated', 'note': 'Hardcoded sample snapshots; no live GDS integration.'},
             'pricing': {'status': 'illustrative', 'currency': 'USD', 'note': 'Simulated base fares; not bookable airline quotes.'},

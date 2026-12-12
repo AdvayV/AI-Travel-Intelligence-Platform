@@ -55,7 +55,7 @@ export default function App() {
       {tab==='integrations'?<section className="integrations-view" aria-label="Integration status">
         <div className="integration-grid">
           <IntegrationCard name="Destination weather" integration={integrations.weather} description="Open-Meteo forecasts, cached for 30 minutes. No API key required."/>
-          <IntegrationCard name="Amazon Chronos" integration={integrations.chronos} description="Local CPU inference, blended conservatively with a damped-trend baseline. Sparse sample data means low confidence."/>
+          <IntegrationCard name="Forecast model" integration={integrations.forecast_model} description="Damped-trend baseline on three sparse sample snapshots. No ML model is loaded in v1; Chronos-2 runs in the v2 surge simulator."/>
           <IntegrationCard name="AI travel advisor" integration={integrations.advisor} description="Hugging Face hosted inference. Its status updates after an advisor request; a local fallback is explicitly labeled."/>
           <IntegrationCard name="Search interest" integration={integrations.trends} description="Google Trends via pytrends. Rate limits can trigger a labeled fallback, which is excluded from the demand blend."/>
           <IntegrationCard name="GDS route history" integration={integrations.gds} description="Three sample rank snapshots per route, not observed booking volumes."/>

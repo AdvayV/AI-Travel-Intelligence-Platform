@@ -11,7 +11,7 @@ advisor and export APIs. APScheduler refreshes the shared forecast cache.
 
 ```mermaid
 flowchart TD
-    Samples[Simulated rank snapshots] --> Model[Local Chronos Bolt and damped baseline]
+    Samples[Simulated rank snapshots] --> Model[Damped-trend baseline]
     Model --> Score[Scoring and illustrative USD fares]
     Weather[Open-Meteo and cache] --> Score
     Trends[Optional pytrends] --> Score
@@ -44,7 +44,7 @@ capabilities in [travelsolsv2](../travelsolsv2/README.md). See the
 - Hugging Face: hosted Qwen advisor; responses are labeled live or local fallback.
 - Google Trends: unofficial pytrends integration; empty responses/rate limits
   produce labeled fallback values. Fallback search values do not affect demand.
-- Amazon Chronos Bolt: local CPU inference with a cached model, not an HF hosted API.
+- Forecast model: a damped-trend baseline; v1 loads no ML model (Chronos-2 runs in v2's surge simulator).
 - GDS: hardcoded sample rank-index snapshots at 12, 8 and 2 weeks ago.
 - Fares: deterministic illustrative USD base fares, not live airline inventory.
 - Neo4j: not used by v1. The graph/policy retrieval project is in travelsolsv2.
@@ -55,14 +55,13 @@ database outage. Never put API tokens in frontend code or commit .env files.
 
 ## Forecasting and pricing
 
-chronos_engine.py regularizes only between actual sample snapshots. Missing
-observations remain missing; they are never filled with zero. A damped, bounded
-trend extrapolation supplies the baseline. Chronos Bolt contributes 20% with
-three observations, 10% with two, and 0% with fewer. The forecast horizon
-accounts for the age of the last observation before returning four weeks
-from today. Interpolation does not count as extra observed data.
+forecast_engine.py fits a damped, bounded trend through the actual sample
+snapshots. Missing observations remain missing; they are never filled with zero.
+v1 previously blended Chronos Bolt in at 10-20%; with three sparse points it added
+little, so it was removed (saving about 1 GB of dependencies). Chronos-2 now powers
+the v2 surge simulator, which has years of daily data to learn from.
 
-Ranges blend heuristic baseline bounds and model quantiles. They are not
+Ranges are heuristic baseline bounds. They are not
 calibrated confidence intervals. These sparse simulated inputs cannot
 demonstrate real booking-demand accuracy. For production, ingest regularly
 sampled booking counts, perform rolling-origin holdout evaluations against
@@ -107,10 +106,7 @@ Background startup logs are in `../.startup-logs/`. The backend launcher uses
 Use `start_backend.bat --install` or `start_frontend.bat --install` to refresh
 dependencies; normal launches skip installation when dependencies are present.
 
-Chronos defaults to amazon/chronos-bolt-small and local cached files. Set
-CHRONOS_ALLOW_DOWNLOAD=true to allow the first model download. If the model
-is absent, the app remains usable with a disclosed damped-trend fallback.
-CHRONOS_ENABLED=false disables model loading. HF_MODEL overrides the advisor
+HF_MODEL overrides the advisor
 model; choose a model available on the HF router with your token/provider access.
 
 TLS verification stays enabled. network_config.py uses OS-trusted certificates

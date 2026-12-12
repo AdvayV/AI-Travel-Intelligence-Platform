@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import chronos_engine
+import forecast_engine
 import scheduler
 import scoring
 import weather_client
@@ -19,8 +19,7 @@ import main
 
 
 def route_fixture():
-    with patch.object(chronos_engine, '_load', return_value=None):
-        forecast = chronos_engine.forecast_batch([{'12w': .6, '8w': .7, '2w': .8}])[0]
+    forecast = forecast_engine.forecast_batch([{'12w': .6, '8w': .7, '2w': .8}])[0]
     return {'origin': 'BOM', 'destination': 'DXB', 'history': {'12w': .6, '8w': .7, '2w': .8},
             **forecast, 'raw_trend_score': .3, 'trend_score': .3, 'trend_source': 'fallback',
             'base_price': 750, 'updated_at': '2026-10-05T00:00:00+00:00',
@@ -81,8 +80,7 @@ class PricingTests(unittest.TestCase):
 
 class ForecastTests(unittest.TestCase):
     def forecast(self, history):
-        with patch.object(chronos_engine, '_load', return_value=None):
-            return chronos_engine.forecast_batch([history])[0]
+        return forecast_engine.forecast_batch([history])[0]
 
     def test_rising_series_is_not_placeholder(self):
         result = self.forecast({'12w': .4, '8w': .5, '2w': .6})
@@ -106,12 +104,10 @@ class ForecastTests(unittest.TestCase):
             for low, mid, high in zip(result['forecast_lower'], result['weekly_forecast'], result['forecast_upper']):
                 self.assertTrue(0 <= low <= mid <= high <= 1)
 
-    def test_chronos_failure_retains_baseline(self):
-        class BrokenModel:
-            def predict_quantiles(self, *args, **kwargs): raise RuntimeError('test failure')
-        with patch.object(chronos_engine, '_load', return_value=BrokenModel()), patch.object(chronos_engine.logger, 'exception'):
-            result = chronos_engine.forecast_batch([{'12w': .4, '8w': .5, '2w': .6}])[0]
+    def test_no_model_is_loaded(self):
+        result = forecast_engine.forecast_batch([{'12w': .4, '8w': .5, '2w': .6}])[0]
         self.assertEqual(result['forecast_method'], 'damped_trend')
+        self.assertEqual(forecast_engine.STATUS['status'], 'not_used')
 
 
 class ScheduleTests(unittest.TestCase):
