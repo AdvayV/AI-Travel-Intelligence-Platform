@@ -1,11 +1,11 @@
 # TravelSols: TravelRoute Intelligence Suite
 
-TravelSols combines a simulated route-demand forecast with policy-aware flight comparison. Start with [v2](travelsolsv2/README.md) for the full demo. v1 is the earlier forecasting dashboard.
+TravelSols combines policy-aware flight comparison with a Chronos-2 airfare surge simulator. Start with [v2](travelsolsv2/README.md) for the full demo. v1 is the earlier forecasting dashboard.
 
 | Project | Purpose | Frontend | Backend |
 | --- | --- | --- | --- |
 | [v1](travelsols/README.md) | Forecasts, weather/date comparison, AI advisor and CSV exports | http://127.0.0.1:5173 | http://127.0.0.1:8000 |
-| [v2](travelsolsv2/README.md) | Local forecasts, GraphRAG, hybrid retrieval and policy-aware flight comparison | http://127.0.0.1:5174 | http://127.0.0.1:8001 |
+| [v2](travelsolsv2/README.md) | Policy-aware flight comparison, GraphRAG, hybrid retrieval and a Chronos-2 surge simulator | http://127.0.0.1:5174 | http://127.0.0.1:8001 |
 
 **Demo boundaries:** historical demand inputs are simulated rank indices, not measured
 bookings. Forecast prices are illustrative USD estimates. v2 separately attempts
@@ -27,6 +27,7 @@ Measured by evals in [travelsolsv2/backend/evals](travelsolsv2/backend/evals); f
 | Retrieval (36 hand-labelled questions, Hit@3) | Hybrid 92% (100% on exact-term questions), dense only 94%, BM25 only 81% |
 | Policy question latency (p50) | 78 ms → 25 ms first time, 90 ms → 9 ms repeated |
 | Booking latency (p50) | 1,631 ms → 787 ms with an empty weather cache; 846 ms → 10 ms with a warm one |
+| Surge demand forecast (22 cities × 3 held-out 28-day windows) | Chronos-2 MASE 0.63 vs 0.84 for "repeat last week"; 80% band covers 82% of days. Holiday/weather covariates tested and rejected (0.64–0.65) |
 
 Latency was measured on a laptop with mock fares and a mock graph, using the same benchmark
 before and after. Limits: small hand-labelled eval sets, simulated demand history, no
@@ -61,7 +62,7 @@ if enabling Neo4j. Saved demo records include the passenger name.
 
 ## Part 1: v1 route intelligence
 
-**Tools:** React 18, Vite, Recharts, FastAPI, Python/PyTorch, local Amazon Chronos Bolt,
+**Tools:** React 18, Vite, Recharts, FastAPI, Python, a damped-trend forecast,
 APScheduler, Open-Meteo, optional pytrends and an optional hosted Qwen advisor.
 
 **Features:** ranked destination forecasts, demand/range charts, 14-day weather and
@@ -75,7 +76,7 @@ flowchart TD
     UI["React / Vite / Recharts :5173"] --> API["FastAPI :8000"]
     API --> Cache["Atomic route forecast cache"]
     Scheduler["APScheduler / manual refresh"] --> Samples["Simulated rank-index snapshots"]
-    Samples --> Forecast["Damped baseline + local Chronos Bolt"]
+    Samples --> Forecast["Damped-trend baseline"]
     Forecast --> Score["Scoring / illustrative USD pricing"]
     Trends["Optional Google Trends"] --> Score
     Weather["Open-Meteo / weather cache"] --> Score
@@ -95,9 +96,9 @@ Sparse simulated history and uncalibrated ranges cannot establish real demand ac
 
 **Tools:** React/Vite, Recharts/D3, FastAPI, Neo4j/Cypher, ChromaDB,
 SentenceTransformers all-MiniLM-L6-v2, local BM25, reciprocal rank fusion (RRF),
-pypdf, Chronos Bolt, Open-Meteo, fast-flights, and optional LangChain ReAct/Qwen.
+pypdf, Chronos-2, Wikimedia page views, Open-Meteo, fast-flights, and optional LangChain ReAct/Qwen.
 
-**Features:** independent local forecasting, PDF ingestion, policy graph exploration,
+**Features:** a Chronos-2 surge simulator, PDF ingestion, policy graph exploration,
 natural-language retrieval, grade-based cabin decisions, flight comparison,
 weather/compliance checklists, cited evidence, user-confirmed non-ticketing demo
 references and booking history.
@@ -133,7 +134,7 @@ flowchart TD
     Rules --> UI
     UI --> Confirm["Explicit demo-reference confirmation"]
     Confirm --> Graph
-    API --> Forecast["Independent local Chronos forecast cache"]
+    API --> Surge["Chronos-2 surge simulator (page-view share forecast + fare buckets)"]
 ~~~
 
 ### RAG and hybrid retrieval

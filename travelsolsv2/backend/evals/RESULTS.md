@@ -1,6 +1,6 @@
 # Evaluation results
 
-Generated 2026-12-11T19:19:40+00:00 by `python -m evals.run_all` (from `travelsolsv2/backend`). Do not edit by hand.
+Generated 2026-12-12T05:02:08+00:00 by `python -m evals.run_all` (from `travelsolsv2/backend`). Do not edit by hand.
 
 ## Policy decisions: engine vs naive baseline
 
@@ -57,6 +57,19 @@ Questions: 36 hand-labelled (25 paraphrased, 11 keyword). Vector store: persiste
 | BM25 only | 61% | 81% | 86% | 0.70 | 76% | 91% | R02, R06, R10, R15, R16 |
 
 Hit@k = share of questions with at least one correct source in the top k excerpts. MRR = mean of 1 / rank of the first correct source (0 when missed).
+
+## Surge simulator: demand forecast backtest
+
+Backtest: 22 destinations x 3 cutoffs (2026-11-13, 2026-10-16, 2026-09-18), 28-day horizon, data through 2026-12-11. Target: each city's daily share of English Wikipedia page views (demand proxy).
+
+| Model | MASE (lower is better) | Weighted quantile loss | 80% interval coverage | Windows |
+|---|---|---|---|---|
+| Seasonal naive (repeat last week) | 0.84 | 0.114 | n/a (no interval) | 66 |
+| Chronos-2, history only (production) | 0.63 | 0.058 | 82% | 66 |
+| Chronos-2 + holidays | 0.65 | 0.060 | 77% | 66 |
+| Chronos-2 + holidays & weather | 0.64 | 0.060 | 77% | 66 |
+
+MASE < 1 means more accurate than the seasonal-naive forecast's typical in-sample error. 80% interval coverage should be near 80% if the q10-q90 band is calibrated.
 
 ## RAG and booking latency: before vs after
 
