@@ -134,7 +134,7 @@ class EvaluationIntegrationTests(unittest.TestCase):
              patch("graph.neo4j_client.get_driver", return_value=object()), \
              patch("graph.neo4j_client.get_corporate_policy", return_value=POLICIES["CP-001"]), \
              patch("graph.neo4j_client.get_active_waivers", side_effect=waivers or (lambda *args, **kwargs: [])), \
-             patch("scheduler.get_single_forecast", return_value=None), \
+             patch("surge.service.surge_multiplier", return_value=None), \
              patch("weather_client.get_weather_detail", return_value=weather or {"overall_appeal": 1.0}):
             return evaluate_flight_options("BOM", "LHR", travel_date, "ECONOMY", "CP-001", 1, decision)
 

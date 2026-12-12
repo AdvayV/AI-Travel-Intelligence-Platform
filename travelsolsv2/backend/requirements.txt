@@ -12,7 +12,7 @@ python-dotenv
 truststore
 pydantic
 torch
-apscheduler
+holidays==0.110
 pandas
 numpy
 chronos-forecasting==2.3.0

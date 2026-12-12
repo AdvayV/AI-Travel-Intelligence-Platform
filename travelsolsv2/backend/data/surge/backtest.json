@@ -1,0 +1,36 @@
+{
+  "cutoffs": [
+    "2026-11-13",
+    "2026-10-16",
+    "2026-09-18"
+  ],
+  "destinations": 22,
+  "horizon": 28,
+  "data_through": "2026-12-11",
+  "models": {
+    "Seasonal naive (repeat last week)": {
+      "mase": 0.8440487571650465,
+      "wql": 0.11366352912429581,
+      "coverage": 0.0,
+      "windows": 66
+    },
+    "Chronos-2, history only (production)": {
+      "mase": 0.6258787469488369,
+      "wql": 0.058263782197936154,
+      "coverage": 0.8198051948051949,
+      "windows": 66
+    },
+    "Chronos-2 + holidays": {
+      "mase": 0.6495260911333389,
+      "wql": 0.06021113412286784,
+      "coverage": 0.7694805194805194,
+      "windows": 66
+    },
+    "Chronos-2 + holidays & weather": {
+      "mase": 0.6405539446794293,
+      "wql": 0.05997746071718921,
+      "coverage": 0.7662337662337662,
+      "windows": 66
+    }
+  }
+}

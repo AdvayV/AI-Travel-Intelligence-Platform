@@ -176,7 +176,7 @@ class BookingToolTests(unittest.TestCase):
              patch.object(tools, "search_flights_tool", side_effect=slow("flights")), \
              patch.object(booking_agent, "evaluate_flight_options", return_value=[]), \
              patch("graph.neo4j_client.get_active_waivers", return_value=[]), \
-             patch("scheduler.get_single_forecast", return_value=None):
+             patch("surge.service.surge_multiplier", return_value=None):
             result = booking_agent.run_mock_agent("Book BOM to DXB for grade 5", context)
         elapsed = time.perf_counter() - started
         self.assertEqual([step["tool_output"] for step in result["steps"][:3]], ["waivers", "weather", "flights"])

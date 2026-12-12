@@ -82,7 +82,7 @@ def evaluate_flight_options(
 ) -> list:
     from travel.flight_search import search_flights_api
     from graph.neo4j_client import get_active_waivers, get_corporate_policy, get_driver
-    from scheduler import get_single_forecast, recompute_forecast_for_day
+    from surge.service import surge_multiplier
     from weather_client import get_weather_detail
     from agent.policy_audit import evaluate_policy_checks
 
@@ -101,11 +101,10 @@ def evaluate_flight_options(
     surge_info = None
     try:
         with stage("booking.forecast"):
-            base_forecast = get_single_forecast(origin.upper(), dest.upper())
-            forecast = recompute_forecast_for_day(base_forecast, day_offset) if base_forecast else None
-        if forecast and forecast.get("surge_multiplier", 1.0) > 0:
-            surge_info = {"multiplier": forecast["surge_multiplier"], "score": forecast["score"],
-                          "tier": forecast["tier"], "trend": forecast["trend"]}
+            forecast = surge_multiplier(origin, dest, travel_date)
+        if forecast and forecast.get("multiplier", 1.0) > 0:
+            surge_info = {"multiplier": forecast["multiplier"], "demand_index": forecast["demand_index"],
+                          "tier": forecast["bucket"], "seats_sold_pct": forecast["seats_sold_pct"]}
     except Exception as error:
         logger.warning("Could not load route forecast: %s", error)
 
@@ -156,7 +155,7 @@ def evaluate_flight_options(
             market_signal = {**surge_info, "note": "Forecast signal only; live comparison fares are unchanged."}
             if not live_price:
                 surge_applied = {"multiplier": surge_info["multiplier"], "pre_surge_price_inr": price,
-                                 "reason": f"Demo forecast adjustment ({surge_info['tier']} demand tier)"}
+                                 "reason": f"Simulated surge: {surge_info['tier']} fare bucket (Chronos-2 demand index {surge_info['demand_index']:.2f})"}
                 price = int(price * surge_info["multiplier"])
         original_price = price
         discount_applied = None
@@ -425,16 +424,16 @@ def run_mock_agent(query: str, context: dict, passenger_name: str = None) -> dic
         w_details = f" Note that active fee waiver(s) {', '.join([w['id'] for w in active_w])} are in effect for {origin} departures."
     
     # Summarise the demand forecast without presenting it as a fare adjustment.
-    from scheduler import get_single_forecast
+    from surge.service import surge_multiplier
     surge_summary = ""
     try:
         with stage("booking.summary.forecast"):
-            fc = get_single_forecast(origin.upper(), dest.upper())
-        if fc and fc.get("surge_multiplier", 1.0) > 1.0:
+            fc = surge_multiplier(origin, dest, date_str)
+        if fc and fc.get("multiplier", 1.0) > 1.0:
             surge_summary = (
-                f"\n\n**Illustrative Demand Outlook**: Simulated rank-index outlook on the {origin}→{dest} route "
-                f"(Demand Tier: **{fc['tier']}**, Score: **{fc['score']:.0f}**, Trend: **{fc['trend']}**). "
-                "This is low-confidence sample-data analytics, not measured booking demand; live observed fares are unchanged."
+                f"\n\n**Demand outlook**: Chronos-2 forecasts interest in {dest} at {fc['demand_index']:.2f}x its usual "
+                f"level for {date_str}, putting a simulated fare in the **{fc['bucket']}** bucket ({fc['multiplier']:.2f}x). "
+                "Demand is a page-view proxy, not bookings; live observed fares are unchanged."
             )
     except Exception:
         pass

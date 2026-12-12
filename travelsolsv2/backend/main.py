@@ -20,15 +20,8 @@ from graph.schema_init import initialize_schema
 from vector.chroma_client import ChromaClient
 from vector.document_loader import load_documents
 from agent.booking_agent import run_booking_agent
-from scheduler import (
-    start_scheduler,
-    stop_scheduler,
-    get_cached_forecasts,
-    get_single_forecast,
-    run_pipeline
-)
-import scheduler as forecast_scheduler
-from forecast_api import router as forecast_router, forecast_status
+from surge import service as surge_service
+from surge.api import router as surge_router
 from graph.pdf_ingestor import ingest_pdf
 
 HUGGINGFACE_API_KEY = os.getenv("HUGGINGFACE_API_KEY")
@@ -50,11 +43,11 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.error(f"Failed to initialize ChromaDB collections on startup: {e}")
         
-    # 3. Start forecasting scheduler
+    # 3. Start the Chronos-2 surge forecasts (background; requests never wait on the model)
     try:
-        start_scheduler()
+        surge_service.start()
     except Exception as e:
-        logger.error(f"Failed to start forecasting scheduler: {e}")
+        logger.error(f"Failed to start surge forecasting: {e}")
 
     # 4. Ingest corporate policy PDF (if present)
     _PDF_PATH = os.path.join(os.path.dirname(__file__), "..", "..", "corporate_travel_policy.pdf")
@@ -74,10 +67,7 @@ async def lifespan(app: FastAPI):
     # Shutdown actions
     logger.info("Tearing down sessions and scheduler...")
     close_driver()
-    try:
-        stop_scheduler()
-    except Exception as e:
-        logger.error(f"Failed to stop forecasting scheduler: {e}")
+    surge_service.stop()
 
 
 app = FastAPI(
@@ -86,7 +76,7 @@ app = FastAPI(
     version="2.0.0",
     lifespan=lifespan
 )
-app.include_router(forecast_router)
+app.include_router(surge_router)
 
 # CORS — allow both dev server ports (5173 for v1, 5174 for v2)
 app.add_middleware(
@@ -694,10 +684,7 @@ def api_health():
                 "strategy": "graph + semantic + BM25 (reciprocal rank fusion)"},
         "huggingface": hf_ok,
         "agent_mode": os.getenv("AGENT_MODE", "deterministic"),
-        "chronos_model": forecast_scheduler.MODEL_ID,
-        "forecast_cache_size": len(forecast_scheduler.cache_snapshot()),
-        "last_forecast_refresh": forecast_scheduler.LAST_REFRESH.isoformat() if forecast_scheduler.LAST_REFRESH else None,
-        "forecasting": forecast_status()
+        "surge": surge_service.status()
     }
 
 @app.get("/api/origins")
