@@ -1,134 +1,94 @@
 import React, { useEffect, useState } from 'react';
-import StatusPill from './StatusPill';
 
+const TABS = [
+  { id: 'booking', label: 'Booking' },
+  { id: 'policy', label: 'Policy graph' },
+  { id: 'surge', label: 'Surge simulator' },
+];
 
-export default function TopBar({ onNewBooking, onRefreshForecasts, activeTab, setActiveTab }) {
-  const [health, setHealth] = useState({
-    neo4j: false,
-    chroma: false,
-    huggingface: false,
-    agentMode: 'deterministic',
-    forecastCacheSize: 0,
-  });
-  const [isRefreshing, setIsRefreshing] = useState(false);
+function Dot({ state }) {
+  const color = state === 'ok' ? 'bg-emerald-400' : state === 'warn' ? 'bg-amber-400' : 'bg-rose-400';
+  return <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${color}`} />;
+}
 
-  const fetchHealth = async () => {
-    try {
-      const resp = await fetch('/api/health');
-      if (resp.ok) {
-        const data = await resp.json();
-        // parse chroma
-        const chromaSeeded = data.chroma && !data.chroma.error && 
-          Object.values(data.chroma).every(count => count > 0);
-          
-        setHealth({
-          neo4j: data.neo4j === true,
-          chroma: chromaSeeded,
-          huggingface: data.huggingface === true,
-          agentMode: data.agent_mode || 'deterministic',
-          forecastCacheSize: data.forecast_cache_size || 0,
-        });
-      }
-    } catch (err) {
-      console.error('Failed to retrieve system health', err);
-    }
-  };
+function Status({ state, label }) {
+  return (
+    <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-[11px] font-medium text-white/80">
+      <Dot state={state} />
+      <span>{label}</span>
+    </span>
+  );
+}
+
+export default function TopBar({ onNewBooking, activeTab, setActiveTab }) {
+  const [health, setHealth] = useState(null);
 
   useEffect(() => {
-    fetchHealth();
-    const interval = setInterval(fetchHealth, 15000); // refresh every 15s
-    return () => clearInterval(interval);
+    let alive = true;
+    const load = async () => {
+      try {
+        const response = await fetch('/api/health');
+        if (response.ok && alive) setHealth(await response.json());
+      } catch {
+        if (alive) setHealth(null);
+      }
+    };
+    load();
+    const timer = setInterval(load, 15000);
+    return () => { alive = false; clearInterval(timer); };
   }, []);
 
-  const handleRefreshClick = async () => {
-    setIsRefreshing(true);
-    try {
-      const resp = await fetch('/api/refresh', { method: 'POST' });
-      if (resp.ok) {
-        if (onRefreshForecasts) onRefreshForecasts();
-        setTimeout(fetchHealth, 3000); // refresh health shortly after
-      }
-    } catch (err) {
-      console.error('Failed to trigger pipeline refresh', err);
-    } finally {
-      setTimeout(() => setIsRefreshing(false), 2000);
-    }
-  };
+  const chromaReady = health?.chroma && !health.chroma.error && Object.values(health.chroma).every((count) => count > 0);
+  const model = health?.surge?.model?.status;
+  const modelState = model === 'ready' ? 'ok' : model === 'unavailable' ? 'bad' : 'warn';
 
   return (
-    <header className="sticky top-0 z-50 flex flex-wrap min-h-16 items-center justify-between gap-3 border-b border-border bg-white/90 px-4 py-2 shadow-sm backdrop-blur-xl transition-all duration-300 sm:px-6">
-      {/* Left Wordmark */}
-      <div className="flex min-w-0 items-center gap-2.5">
-        <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-indigo-600 to-sky-500 text-xs font-black text-white shadow-md shadow-indigo-200">TR</div>
-        <div className="flex items-baseline">
-          <span className="text-sm font-extrabold tracking-tight text-text-primary sm:text-base">TravelRoute</span>
-          <span className="ml-1 hidden text-sm font-semibold text-text-secondary lg:inline">Intelligence</span>
-        </div>
-      </div>
-
-      {/* Center Tabs Navigation */}
-      <nav className="order-3 w-full justify-center sm:order-none sm:w-auto flex rounded-xl border border-border bg-surface p-1" aria-label="Primary navigation">
-        <button onClick={() => setActiveTab('forecast')} className={`px-3 py-1.5 text-xs font-semibold rounded-lg ${activeTab === 'forecast' ? 'bg-surface-raised text-accent shadow-sm' : 'text-text-secondary hover:text-text-primary'}`}>Forecasts</button>
-        <button
-          onClick={() => setActiveTab('booking')}
-          className={`flex items-center gap-2 px-4 py-1.5 text-xs font-semibold rounded-lg transition-all duration-300 ${
-            activeTab === 'booking'
-              ? 'bg-surface-raised text-accent shadow-sm'
-              : 'text-text-secondary hover:text-text-primary'
-          }`}
-        >
-          Booking
-        </button>
-        <button
-          onClick={() => setActiveTab('policy')}
-          className={`flex items-center gap-2 px-4 py-1.5 text-xs font-semibold rounded-lg transition-all duration-300 ${
-            activeTab === 'policy'
-              ? 'bg-surface-raised text-accent shadow-sm'
-              : 'text-text-secondary hover:text-text-primary'
-          }`}
-        >
-          Policy graph
-        </button>
-      </nav>
-
-      {/* Right Action & Status Indicators */}
-      <div className="flex items-center gap-2 sm:gap-4">
-        {/* Status Pills */}
-        <div className="hidden xl:flex items-center gap-2">
-          <StatusPill 
-            status={health.neo4j ? 'success' : 'error'} 
-            label={health.neo4j ? 'Neo4j Online' : 'Neo4j Offline'} 
-          />
-          <StatusPill 
-            status={health.chroma ? 'success' : 'error'} 
-            label={health.chroma ? 'ChromaDB Local' : 'ChromaDB Missing'} 
-          />
-          <StatusPill 
-            status={health.agentMode === 'deterministic' || health.huggingface ? 'success' : 'warning'}
-            label={health.agentMode === 'deterministic' ? 'Policy Engine' : health.huggingface ? 'LLM Agent' : 'LLM Offline'}
-          />
+    <header className="sticky top-0 z-50 bg-ink text-white shadow-lg">
+      <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
+        <div className="flex items-center gap-3">
+          <div className="grid h-9 w-9 place-items-center rounded-lg border border-white/15 bg-white/5 font-display text-lg italic">T</div>
+          <div className="leading-tight">
+            <div className="font-display text-[19px] font-semibold tracking-tight">TravelRoute</div>
+            <div className="text-[10px] font-semibold uppercase tracking-[0.18em] text-white/50">Corporate travel intelligence</div>
+          </div>
         </div>
 
-        {/* Dynamic Context Button */}
-        <div>
-          {activeTab === 'booking' ? (
+        <nav aria-label="Workspaces" className="order-3 flex w-full gap-1 rounded-xl bg-white/5 p-1 sm:order-none sm:w-auto">
+          {TABS.map((tab) => (
             <button
-              onClick={onNewBooking}
-              className="bg-accent text-white px-4 py-2 text-xs font-bold rounded-lg hover:bg-accent-text transition-all duration-200 shadow-sm"
+              key={tab.id}
+              onClick={() => setActiveTab(tab.id)}
+              aria-current={activeTab === tab.id ? 'page' : undefined}
+              className={`flex-1 rounded-lg px-4 py-1.5 text-xs font-semibold transition-colors sm:flex-none ${
+                activeTab === tab.id ? 'bg-[#FFFDF8] text-ink shadow-sm' : 'text-white/70 hover:bg-white/10 hover:text-white'
+              }`}
             >
-              <span className="sm:hidden">New</span><span className="hidden sm:inline">New booking</span>
+              {tab.label}
             </button>
-          ) : activeTab === 'policy' ? (
+          ))}
+        </nav>
+
+        <div className="flex items-center gap-2">
+          <div className="hidden items-center gap-1.5 xl:flex">
+            <Status state={health?.neo4j ? 'ok' : 'warn'} label={health?.neo4j ? 'Neo4j live' : 'Graph: demo data'} />
+            <Status state={chromaReady ? 'ok' : 'bad'} label={chromaReady ? 'Vector store' : 'Vector store missing'} />
+            <Status state={modelState} label={model === 'ready' ? 'Chronos-2 ready' : model ? `Chronos-2 ${model.replaceAll('_', ' ')}` : 'Chronos-2 idle'} />
+          </div>
+          {activeTab === 'booking' && (
+            <button onClick={onNewBooking} className="rounded-lg bg-[#FFFDF8] px-4 py-2 text-xs font-bold text-ink transition-colors hover:bg-white">
+              New booking
+            </button>
+          )}
+          {activeTab === 'policy' && (
             <button
               onClick={() => fetch('/api/policy/ingest', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })}
-              className="bg-purple-600 text-white px-4 py-2 text-xs font-bold rounded-lg hover:bg-purple-500 transition-all duration-200 shadow-sm"
+              className="rounded-lg border border-white/20 px-4 py-2 text-xs font-bold text-white transition-colors hover:bg-white/10"
             >
-              Refresh policy
+              Re-index policy
             </button>
-          ) : null}
+          )}
         </div>
       </div>
     </header>
   );
 }
-
