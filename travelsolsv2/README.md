@@ -240,6 +240,12 @@ backtest found both made forecasts slightly worse on this proxy, so production
 forecasts from history alone (`PRODUCTION_COVARIATES` in `surge/forecaster.py`) and
 the UI shows holidays as context only. Results: `backend/evals/RESULTS.md`.
 
+The weights are not fine-tuned. `python -m evals.eval_finetune` fine-tunes all
+weights on history up to August (best checkpoint by validation loss) and tests both
+models on 132 later forecasts it never trained on: fine-tuned MASE 0.681 vs
+pretrained 0.675, with the same quantile loss. Training loss fell while validation
+loss rose, so 22 series are too few to improve on the pretrained model.
+
 ### Pricing (simulated, `surge/pricing.py`)
 
 1. Final load factor grows with the demand index (damped, 45–99%).

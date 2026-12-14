@@ -16,6 +16,8 @@ QUANTILES = [0.1, 0.5, 0.9]
 # The backtest (evals/eval_surge.py) found holiday and weather covariates made forecasts slightly
 # worse on this demand proxy, so production forecasts from history alone.
 PRODUCTION_COVARIATES = False
+# Pretrained weights are used as-is: fine-tuning on our 22 series overfit and did not beat them on
+# held-out forecasts (evals/eval_finetune.py), so there is no fine-tuned checkpoint to load.
 STATUS = {"status": "not_loaded", "model": MODEL_ID, "execution": "local_cpu", "error": None}
 _pipeline = None
 _lock = threading.RLock()
@@ -40,10 +42,10 @@ def get_pipeline():
 
 
 def forecast(codes=None, cutoff: date | None = None, horizon: int = 56, covariates: bool = True,
-             weather: bool = True) -> dict[str, pd.DataFrame]:
+             weather: bool = True, pipeline=None) -> dict[str, pd.DataFrame]:
     """Quantile forecasts of attention share (views per million English Wikipedia views)."""
     codes = list(codes or DESTINATIONS)
-    pipeline = get_pipeline()
+    pipeline = pipeline or get_pipeline()
     if pipeline is None:
         raise RuntimeError("Chronos-2 is not available; run the one-time model download.")
     context, future = build_frames(codes, cutoff, horizon, covariates, weather)

@@ -27,7 +27,7 @@ Measured by evals in [travelsolsv2/backend/evals](travelsolsv2/backend/evals); f
 | Retrieval (36 hand-labelled questions, Hit@3) | Hybrid 92% (100% on exact-term questions), dense only 94%, BM25 only 81% |
 | Policy question latency (p50) | 78 ms → 25 ms first time, 90 ms → 9 ms repeated |
 | Booking latency (p50) | 1,631 ms → 787 ms with an empty weather cache; 846 ms → 10 ms with a warm one |
-| Surge demand forecast (22 cities × 3 held-out 28-day windows) | Chronos-2 MASE 0.63 vs 0.84 for "repeat last week"; 80% band covers 82% of days. Holiday/weather covariates tested and rejected (0.64–0.65) |
+| Surge demand forecast (22 cities × 3 held-out 28-day windows) | Chronos-2 MASE 0.63 vs 0.84 for "repeat last week"; 80% band covers 82% of days. Holiday/weather covariates tested and rejected (0.64–0.65); fine-tuning tested and rejected (0.681 vs 0.675 pretrained on 132 later windows) |
 
 Latency was measured on a laptop with mock fares and a mock graph, using the same benchmark
 before and after. Limits: small hand-labelled eval sets, simulated demand history, no

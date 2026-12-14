@@ -1,6 +1,6 @@
 # Evaluation results
 
-Generated 2026-12-12T05:02:08+00:00 by `python -m evals.run_all` (from `travelsolsv2/backend`). Do not edit by hand.
+Generated 2026-12-12T13:43:11+00:00 by `python -m evals.run_all` (from `travelsolsv2/backend`). Do not edit by hand.
 
 ## Policy decisions: engine vs naive baseline
 
@@ -70,6 +70,19 @@ Backtest: 22 destinations x 3 cutoffs (2026-11-13, 2026-10-16, 2026-09-18), 28-d
 | Chronos-2 + holidays & weather | 0.64 | 0.060 | 77% | 66 |
 
 MASE < 1 means more accurate than the seasonal-naive forecast's typical in-sample error. 80% interval coverage should be near 80% if the q10-q90 band is calibrated.
+
+## Surge simulator: fine-tuned vs pretrained Chronos-2
+
+Full fine-tune of all weights on page-view history up to 2026-08-07 (validation to 2026-09-04; best checkpoint by validation loss kept): 300 steps, learning rate 1e-05, batch 16, context 512 days, 19 min on CPU. Tested on 6 later cutoffs (2026-09-04 to 2026-11-13) x 22 cities, 28-day horizon; no test day was trained on.
+
+| Model | MASE (lower is better) | Weighted quantile loss | 80% interval coverage | Windows |
+|---|---|---|---|---|
+| Seasonal naive (repeat last week) | 0.889 | 0.1169 | n/a (no interval) | 132 |
+| Chronos-2 pretrained (zero-shot) | 0.675 | 0.0617 | 80% | 132 |
+| Chronos-2 fine-tuned | 0.681 | 0.0617 | 81% | 132 |
+
+Pretrained model, hardest cities (MASE): SGN 1.24, MEL 0.99, CDG 0.98; easiest: AMS 0.39, DXB 0.39, CMB 0.39.
+Saved run (about 20 minutes); re-run with `python -m evals.eval_finetune`.
 
 ## RAG and booking latency: before vs after
 

@@ -71,6 +71,11 @@ def build(rerun_bench: bool = False) -> str:
     from evals import eval_surge
     sections.append("## Surge simulator: demand forecast backtest\n\n" + eval_surge.to_markdown(eval_surge.run_surge_eval()))
 
+    from evals import eval_finetune
+    finetune = eval_finetune.load()
+    if finetune:
+        sections.append("## Surge simulator: fine-tuned vs pretrained Chronos-2\n\n" + eval_finetune.to_markdown(finetune))
+
     if rerun_bench:
         bench_latency.save(bench_latency.run_benchmark(), "after")
     before, after = bench_latency.load("before"), bench_latency.load("after")
